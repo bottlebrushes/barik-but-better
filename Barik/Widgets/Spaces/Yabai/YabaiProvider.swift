@@ -17,6 +17,8 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
     private var isObserving = false
     private var socketQueue = DispatchQueue(label: "com.barik.yabai.socket", qos: .userInitiated)
     private var refreshQueue = DispatchQueue(label: "com.barik.yabai.refresh", qos: .userInitiated)
+    /// Pending trailing refresh; only touched on `socketQueue`.
+    private var followUpRefresh: DispatchWorkItem?
 
     func startObserving() {
         guard !isObserving else { return }
@@ -117,10 +119,11 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
         case "space_changed":
             if let spaceId = data {
                 spacesSubject.send(.focusChanged(spaceId))
-            } else {
-                // Fallback: query current focused space
-                refreshSpaces()
             }
+            // Window visibility is only known for visible spaces (see
+            // getSpacesWithWindows), so refresh the windows of the space that
+            // just became visible.
+            refreshSpaces()
 
         case "window_focused", "window_created", "window_destroyed", "window_moved":
             // For window events, refresh via serial queue to avoid concurrent getSpacesWithWindows calls
@@ -146,15 +149,25 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
         }
     }
 
+    /// Called on `socketQueue` for every yabai event.
     private func refreshSpaces() {
-        refreshQueue.async { [weak self] in
-            guard let self = self else { return }
-            if let spaces = self.getSpacesWithWindows() {
-                let anySpaces = spaces.map { AnySpace($0) }
-                DispatchQueue.main.async {
-                    self.spacesSubject.send(.initialState(anySpaces))
-                }
-            }
+        refreshQueue.async { [weak self] in self?.publishSpaces() }
+
+        // Apps that hide a window instead of closing it (Bitwarden, Electron
+        // apps) send no event for the hide; the focus change they cause
+        // arrives while the window still reports visible. Refresh once more
+        // after the burst of events settles.
+        followUpRefresh?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.publishSpaces() }
+        followUpRefresh = work
+        refreshQueue.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    private func publishSpaces() {
+        guard let spaces = getSpacesWithWindows() else { return }
+        let anySpaces = spaces.map { AnySpace($0) }
+        DispatchQueue.main.async {
+            self.spacesSubject.send(.initialState(anySpaces))
         }
     }
 
@@ -213,8 +226,14 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
         guard let spaces = fetchSpaces(), let windows = fetchWindows() else {
             return nil
         }
+        // A window on a visible space that is neither visible nor minimized
+        // was closed by an app that keeps it alive (e.g. Bitwarden, Electron
+        // apps), which sends no window_destroyed. Windows on other spaces
+        // always report is-visible false, so only judge visible spaces.
+        let visibleSpaceIds = Set(spaces.filter(\.isVisible).map(\.id))
         let filteredWindows = windows.filter {
             !($0.isHidden || $0.isFloating || $0.isSticky)
+                && ($0.isVisible || $0.isMinimized || !visibleSpaceIds.contains($0.spaceId))
         }
         var spaceDict = [Int: YabaiSpace]()
         for space in spaces {
