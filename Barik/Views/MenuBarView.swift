@@ -124,6 +124,14 @@ struct MenuBarView: View {
             CountdownWidget()
                 .environmentObject(config)
 
+        case "default.appmenus":
+            AppMenusWidget()
+                .environmentObject(config)
+
+        case "default.statusitems":
+            StatusItemsWidget()
+                .environmentObject(config)
+
         case "spacer":
             Spacer().frame(minWidth: 50, maxWidth: .infinity)
 

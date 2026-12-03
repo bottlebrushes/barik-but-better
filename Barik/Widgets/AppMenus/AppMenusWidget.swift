@@ -1,0 +1,202 @@
+import SwiftUI
+
+/// The frontmost application's name and menu titles. Clicking a title opens
+/// that menu as a real menu, and choosing an entry presses the original item.
+struct AppMenusWidget: View {
+    @EnvironmentObject var configProvider: ConfigProvider
+    var config: ConfigData { configProvider.config }
+
+    /// When the menu titles after the application name are drawn.
+    private enum Visibility: String {
+        /// Always, like the system menu bar.
+        case always
+        /// While the pointer is over the widget.
+        case hover
+        /// After clicking the application name, until a menu closes or
+        /// another application comes to the front.
+        case click
+    }
+
+    private var visibility: Visibility {
+        Visibility(rawValue: config["visibility"]?.stringValue ?? "") ?? .always
+    }
+    /// Menus drawn after the application name; the rest go behind a chevron.
+    /// Zero draws them all.
+    private var maxMenus: Int { max(config["max-menus"]?.intValue ?? 8, 0) }
+    private var showAppleMenu: Bool { config["show-apple-menu"]?.boolValue ?? false }
+
+    @ObservedObject private var manager = AppMenusManager.shared
+    @ObservedObject private var permission = AccessibilityPermission.shared
+    @State private var isHovered = false
+    @State private var isExpanded = false
+
+    private static let overflowID = "overflow"
+
+    private var applicationMenu: AppMenuTitle? { manager.menus.first }
+
+    private var otherMenus: ArraySlice<AppMenuTitle> { manager.menus.dropFirst() }
+
+    private var visibleMenus: [AppMenuTitle] {
+        maxMenus == 0 ? Array(otherMenus) : Array(otherMenus.prefix(maxMenus))
+    }
+
+    private var overflowMenus: [AppMenuTitle] {
+        maxMenus == 0 ? [] : Array(otherMenus.dropFirst(maxMenus))
+    }
+
+    private var showsMenus: Bool {
+        switch visibility {
+        case .always: true
+        case .hover: isHovered || manager.openMenuID != nil
+        case .click: isExpanded
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if !permission.isTrusted {
+                permissionPrompt
+            } else {
+                if showAppleMenu, manager.appleMenu != nil {
+                    title(id: "apple") {
+                        Image(systemName: "apple.logo")
+                            .font(.system(size: 14))
+                    }
+                }
+
+                if let applicationMenu {
+                    title(id: applicationMenu.id, action: openApplicationMenu) {
+                        Text(applicationMenu.title).font(.headline)
+                    }
+                } else if !manager.applicationName.isEmpty {
+                    Text(manager.applicationName)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .padding(.horizontal, 7)
+                }
+
+                if showsMenus {
+                    ForEach(visibleMenus) { menu in
+                        title(id: menu.id) {
+                            Text(menu.title).font(.system(size: 13))
+                        }
+                    }
+                    if !overflowMenus.isEmpty {
+                        title(id: Self.overflowID) {
+                            Image(systemName: "chevron.right.2")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                    }
+                }
+            }
+        }
+        .experimentalConfiguration(horizontalPadding: 5, cornerRadius: 15)
+        .frame(maxHeight: .infinity)
+        .background(.black.opacity(0.001))
+        .onHover { hovering in
+            guard visibility == .hover else { return }
+            withAnimation(.smooth(duration: 0.15)) { isHovered = hovering }
+        }
+        .animation(.smooth(duration: 0.15), value: manager.menus)
+        .onAppear {
+            permission.requestOnce()
+            manager.start()
+        }
+        .onChange(of: manager.pid) { _, _ in
+            isExpanded = false
+        }
+        .onReceive(manager.menuSessionEnded) {
+            if visibility == .click {
+                withAnimation(.smooth(duration: 0.15)) { isExpanded = false }
+            }
+        }
+    }
+
+    private func title<Label: View>(
+        id: String, action: (() -> Void)? = nil, @ViewBuilder label: () -> Label
+    ) -> some View {
+        AppMenuTitleView(
+            id: id,
+            isOpen: manager.openMenuID == id,
+            onFrameChange: { manager.titleFrames[id] = $0 },
+            onDisappear: { manager.titleFrames[id] = nil },
+            action: action ?? { open(id) },
+            label: label())
+    }
+
+    /// Under `click` the application name is what reveals the other titles,
+    /// and opens its own menu once they are showing.
+    private func openApplicationMenu() {
+        guard let applicationMenu else { return }
+        if visibility == .click && !isExpanded {
+            withAnimation(.smooth(duration: 0.15)) { isExpanded = true }
+            return
+        }
+        open(applicationMenu.id)
+    }
+
+    private func open(_ id: String) {
+        AppMenuPresenter.present(id: id, manager: manager, resolve: source(for:))
+    }
+
+    private func source(for id: String) -> AppMenuSource? {
+        if id == Self.overflowID {
+            let overflow = overflowMenus
+            return overflow.isEmpty ? nil : .overflow(overflow)
+        }
+        if id == "apple" {
+            return manager.appleMenu.map(AppMenuSource.menu)
+        }
+        return manager.menus.first { $0.id == id }.map(AppMenuSource.menu)
+    }
+
+    /// Without Accessibility there is nothing to read, so the widget says so
+    /// and opens the right settings pane rather than drawing nothing.
+    private var permissionPrompt: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "lock.fill").font(.system(size: 11))
+            Text("Allow Accessibility").font(.system(size: 13))
+        }
+        .padding(.horizontal, 7)
+        .contentShape(Rectangle())
+        .onTapGesture { permission.openSettings() }
+        .help("Barik needs Accessibility access to read application menus")
+    }
+}
+
+/// One title in the bar, lit under the pointer and while its menu is open.
+private struct AppMenuTitleView<Label: View>: View {
+    let id: String
+    let isOpen: Bool
+    let onFrameChange: (CGRect) -> Void
+    let onDisappear: () -> Void
+    let action: () -> Void
+    let label: Label
+
+    @State private var isHovered = false
+
+    var body: some View {
+        label
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.foregroundOutside.opacity(isOpen ? 0.2 : isHovered ? 0.1 : 0))
+            )
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .background(
+                GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { onFrameChange(geometry.frame(in: .global)) }
+                        .onChange(of: geometry.frame(in: .global)) { _, frame in
+                            onFrameChange(frame)
+                        }
+                }
+            )
+            .onDisappear(perform: onDisappear)
+            .onHover { isHovered = $0 }
+            .onTapGesture(perform: action)
+    }
+}

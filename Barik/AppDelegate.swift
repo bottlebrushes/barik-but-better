@@ -125,7 +125,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return event
             }
             let locationInView = contentView.convert(event.locationInWindow, from: nil)
-            self.contextMenu.popUp(
+            // Widgets lay out in SwiftUI's top-left coordinates.
+            let widgetPoint =
+                contentView.isFlipped
+                ? locationInView
+                : CGPoint(x: locationInView.x, y: contentView.bounds.height - locationInView.y)
+            let menu = StatusItemsManager.shared.contextMenu(at: widgetPoint) ?? self.contextMenu
+            menu.popUp(
                 positioning: nil, at: locationInView, in: contentView)
             return nil
         }

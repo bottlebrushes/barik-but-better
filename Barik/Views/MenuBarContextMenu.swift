@@ -12,6 +12,8 @@ final class MenuBarContextMenu: NSMenu, NSMenuDelegate {
         ("default.codex-usage", "Codex Usage"),
         ("default.pomodoro", "Pomodoro"),
         ("default.countdown", "Countdown"),
+        ("default.appmenus", "App Menus"),
+        ("default.statusitems", "Status Items"),
     ]
 
     override init(title: String = "") {
