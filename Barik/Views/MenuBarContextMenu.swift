@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 final class MenuBarContextMenu: NSMenu, NSMenuDelegate {
     private static let widgetEntries: [(id: String, name: String)] = [
@@ -55,6 +56,23 @@ final class MenuBarContextMenu: NSMenu, NSMenuDelegate {
         editItem.target = self
         menu.addItem(editItem)
 
+        let loginStatus = SMAppService.mainApp.status
+        let loginItem = NSMenuItem(
+            title: "Launch at Login",
+            action: #selector(toggleLaunchAtLogin),
+            keyEquivalent: "")
+        loginItem.target = self
+        switch loginStatus {
+        case .enabled:
+            loginItem.state = .on
+        case .requiresApproval:
+            // Registered, but the user still has to allow it in System Settings.
+            loginItem.state = .mixed
+        default:
+            loginItem.state = .off
+        }
+        menu.addItem(loginItem)
+
         let quitItem = NSMenuItem(
             title: "Quit Barik",
             action: #selector(quitApp),
@@ -66,6 +84,30 @@ final class MenuBarContextMenu: NSMenu, NSMenuDelegate {
     @objc private func toggleWidget(_ sender: NSMenuItem) {
         guard let widgetId = sender.representedObject as? String else { return }
         ConfigManager.shared.toggleWidget(widgetId)
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            switch service.status {
+            case .enabled:
+                try service.unregister()
+            case .requiresApproval:
+                SMAppService.openSystemSettingsLoginItems()
+            default:
+                try service.register()
+                if service.status == .requiresApproval {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't Change Launch at Login"
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            NSApp.activate()
+            alert.runModal()
+        }
     }
 
     @objc private func openConfig() {
