@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarPanel: NSPanel?
     private let contextMenu = MenuBarContextMenu()
     private var eventMonitor: Any?
+    private var menuBarRevealMonitor: MenuBarRevealMonitor?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let error = ConfigManager.shared.initError {
@@ -24,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MenuBarPopup.setup()
         setupPanels()
         setupContextMenuMonitor()
+        setupMenuBarRevealMonitor()
 
         NotificationCenter.default.addObserver(
             self,
@@ -34,6 +36,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func screenParametersDidChange(_ notification: Notification) {
         setupPanels()
+        updateMenuBarPanelLevel()
+    }
+
+    @objc private func activeSpaceDidChange(_ notification: Notification) {
+        updateMenuBarPanelLevel()
+    }
+
+    /// On macOS 27 an auto-hidden menu bar leaves MenuBarAgent's window over
+    /// the bar at `kCGStatusWindowLevel`, which swallows every click. Keep the
+    /// bar one level above it while the menu bar is hidden, and back at its
+    /// normal level while the menu bar is revealed so the menu bar stays usable.
+    private func setupMenuBarRevealMonitor() {
+        guard #available(macOS 27.0, *) else { return }
+        menuBarRevealMonitor = MenuBarRevealMonitor { [weak self] in
+            self?.updateMenuBarPanelLevel()
+        }
+        // The menu bar can be revealed on one space and hidden on another.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(activeSpaceDidChange(_:)),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil)
+        updateMenuBarPanelLevel()
+    }
+
+    private func updateMenuBarPanelLevel() {
+        guard let panel = menuBarPanel else { return }
+        let aboveMenuBarShield = menuBarRevealMonitor.map { !$0.isMenuBarVisible } ?? false
+        let level =
+            aboveMenuBarShield
+            ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 1)
+            : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.backstopMenu)))
+        // Reordering brings the panel to the front of its level; only do it
+        // when the level actually changes.
+        guard panel.level != level else { return }
+        panel.level = level
+        panel.orderFrontRegardless()
     }
 
     /// Configures and displays the background and menu bar panels.
