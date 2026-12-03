@@ -1,7 +1,9 @@
 import Combine
 import Foundation
 
-class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedSpacesProvider {
+class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedSpacesProvider,
+    RearrangeableSpacesProvider
+{
     typealias SpaceType = YabaiSpace
     let executablePath = ConfigManager.shared.config.yabai.path
 
@@ -236,7 +238,7 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
         for i in 0..<resultSpaces.count {
             resultSpaces[i].windows.sort { $0.stackIndex < $1.stackIndex }
         }
-        return resultSpaces.filter { !$0.windows.isEmpty }
+        return resultSpaces
     }
 
     func focusSpace(spaceId: String, needWindowFocus: Bool) {
@@ -262,5 +264,109 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
 
     func focusWindow(windowId: String) {
         _ = runYabaiCommand(arguments: ["-m", "window", "--focus", windowId])
+    }
+
+    // MARK: - Rearranging
+
+    /// yabai v7.1.25 moves windows between spaces with SkyLight's bridged
+    /// window-management operation, which works with SIP enabled. Older
+    /// releases need the scripting addition for it on every macOS this app
+    /// runs on (their `workspace_use_macos_space_workaround` covers 14.5+).
+    /// Only read on the caller's serial queue.
+    private lazy var movesWindowsWithoutScriptingAddition: Bool = {
+        guard let data = runYabaiCommand(arguments: ["--version"]),
+            let output = String(data: data, encoding: .utf8),
+            let range = output.range(of: #"\d+(\.\d+)*"#, options: .regularExpression)
+        else { return false }
+        let version = output[range].split(separator: ".").compactMap { Int($0) }
+        return !version.lexicographicallyPrecedes([7, 1, 25])
+    }()
+
+    /// Whether yabai's scripting addition is running inside Dock.app. The
+    /// payload listens on this socket only while it is loaded, so a
+    /// successful connect is the same check yabai itself relies on.
+    private func isScriptingAdditionLoaded() -> Bool {
+        let user = ProcessInfo.processInfo.environment["USER"] ?? NSUserName()
+        let path = "/tmp/yabai-sa_\(user).socket"
+
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let pathSize = MemoryLayout.size(ofValue: addr.sun_path)
+        path.withCString { ptr in
+            withUnsafeMutablePointer(to: &addr.sun_path) { pathPtr in
+                let pathBytes = UnsafeMutableRawPointer(pathPtr)
+                    .assumingMemoryBound(to: CChar.self)
+                strncpy(pathBytes, ptr, pathSize - 1)
+            }
+        }
+        let result = withUnsafePointer(to: &addr) { addrPtr in
+            addrPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPtr in
+                connect(fd, sockaddrPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        return result == 0
+    }
+
+    func canRearrange() -> Bool {
+        movesWindowsWithoutScriptingAddition || isScriptingAdditionLoaded()
+    }
+
+    func moveWindow(windowId: String, toSpaceId: String) {
+        _ = runYabaiCommand(arguments: ["-m", "window", windowId, "--space", toSpaceId])
+        refreshAfterRearranging()
+    }
+
+    /// `space --swap` reorders spaces through the scripting addition. Without
+    /// it, the two spaces exchange their windows instead, which looks the
+    /// same in the bar.
+    func swapSpaces(_ firstSpaceId: String, _ secondSpaceId: String) {
+        if isScriptingAdditionLoaded() {
+            _ = runYabaiCommand(arguments: ["-m", "space", firstSpaceId, "--swap", secondSpaceId])
+        } else if movesWindowsWithoutScriptingAddition {
+            exchangeWindows(firstSpaceId, secondSpaceId)
+        }
+        refreshAfterRearranging()
+    }
+
+    /// Rearranging may send no yabai event, and windows move asynchronously:
+    /// refresh now and once more after the move settles.
+    private func refreshAfterRearranging() {
+        refreshQueue.async { [weak self] in self?.publishSpaces() }
+        refreshQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.publishSpaces()
+        }
+    }
+
+    private func exchangeWindows(_ firstSpaceId: String, _ secondSpaceId: String) {
+        guard let first = Int(firstSpaceId), let second = Int(secondSpaceId),
+            let spaces = fetchSpaces(), let windows = fetchWindows()
+        else { return }
+        // Sticky windows are on every space already.
+        let movable = windows.filter { !$0.isSticky }
+        let firstWindows = movable.filter { $0.spaceId == first }
+        let secondWindows = movable.filter { $0.spaceId == second }
+
+        for window in firstWindows {
+            _ = runYabaiCommand(arguments: ["-m", "window", String(window.id), "--space", secondSpaceId])
+        }
+        for window in secondWindows {
+            _ = runYabaiCommand(arguments: ["-m", "window", String(window.id), "--space", firstSpaceId])
+        }
+
+        // `space --swap` takes the focused space along; follow its windows
+        // the same way.
+        guard let focusedSpace = spaces.first(where: \.isFocused)?.id,
+            focusedSpace == first || focusedSpace == second
+        else { return }
+        if let focusedWindow = (firstWindows + secondWindows).first(where: \.isFocused) {
+            _ = runYabaiCommand(arguments: ["-m", "window", "--focus", String(focusedWindow.id)])
+        } else {
+            let destination = focusedSpace == first ? secondSpaceId : firstSpaceId
+            _ = runYabaiCommand(arguments: ["-m", "space", "--focus", destination])
+        }
     }
 }
