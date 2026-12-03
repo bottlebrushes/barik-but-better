@@ -34,7 +34,7 @@ private func configuredCalendarAppBundleId() -> String {
         ?? KnownCalendarApp.apple.rawValue
 }
 
-private func configuredCalendarAppName() -> String {
+func configuredCalendarAppName() -> String {
     let bundleId = configuredCalendarAppBundleId()
     if let known = KnownCalendarApp(rawValue: bundleId) {
         return known.displayName
@@ -45,7 +45,7 @@ private func configuredCalendarAppName() -> String {
     return "Calendar"
 }
 
-private func openEventInCalendarApp(event: EKEvent) {
+func openEventInCalendarApp(event: EKEvent) {
     let bundleId = configuredCalendarAppBundleId()
 
     if bundleId == KnownCalendarApp.apple.rawValue {
@@ -506,6 +506,25 @@ private struct EventDetailView: View {
                 }
             }
 
+            if let link = CalendarManager.shared.meetingLink(for: event) {
+                Button {
+                    link.join()
+                } label: {
+                    HStack {
+                        Image(systemName: "video.fill")
+                            .font(.system(size: 12))
+                        Text("Join \(link.service.displayName)")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.accentColor)
+                    .cornerRadius(6)
+                }
+                .buttonStyle(.plain)
+            }
+
             // Open in Calendar button
             Button {
                 openEventInCalendarApp(event: event)
@@ -708,6 +727,25 @@ private struct ExpandedEventView: View {
             }
 
             Spacer()
+
+            if let link = CalendarManager.shared.meetingLink(for: event) {
+                Button {
+                    link.join()
+                } label: {
+                    HStack {
+                        Image(systemName: "video.fill")
+                            .font(.system(size: 13))
+                        Text("Join \(link.service.displayName)")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.accentColor)
+                    .cornerRadius(8)
+                }
+                .buttonStyle(.plain)
+            }
 
             // Open in Calendar button
             Button {
@@ -1463,16 +1501,8 @@ private struct CalendarToggleRow: View {
 }
 
 struct CalendarPopup_Previews: PreviewProvider {
-    var configProvider: ConfigProvider = ConfigProvider(config: ConfigData())
-    var calendarManager: CalendarManager
-
-    init() {
-        self.calendarManager = CalendarManager(configProvider: configProvider)
-    }
-
     static var previews: some View {
-        let configProvider = ConfigProvider(config: ConfigData())
-        let calendarManager = CalendarManager(configProvider: configProvider)
+        let calendarManager = CalendarManager.shared
 
         CalendarBoxPopup()
             .background(Color.black)

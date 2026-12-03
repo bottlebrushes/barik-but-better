@@ -145,7 +145,11 @@ struct MenuBarView: View {
             BatteryWidget().environmentObject(config)
 
         case "default.time":
-            TimeWidget(configProvider: config)
+            TimeWidget()
+                .environmentObject(config)
+
+        case "default.nextmeeting":
+            NextMeetingWidget()
                 .environmentObject(config)
 
         case "default.nowplaying", "default.spotify":

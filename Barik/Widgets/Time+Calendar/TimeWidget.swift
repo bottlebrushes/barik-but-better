@@ -8,33 +8,52 @@ struct TimeWidget: View {
 
     var format: String { config["format"]?.stringValue ?? "E d, J:mm" }
     var timeZone: String? { config["time-zone"]?.stringValue }
+    var label: String? { config["label"]?.stringValue }
     var clickAction: String { config["click-action"]?.stringValue ?? "calendar" }
 
     var calendarFormat: String {
         calendarConfig?["format"]?.stringValue ?? "J:mm"
     }
+    /// A widget-level `show-events` (e.g. inline on a second clock) overrides `calendar.show-events`.
     var calendarShowEvents: Bool {
-        calendarConfig?["show-events"]?.boolValue ?? true
+        config["show-events"]?.boolValue ?? calendarConfig?["show-events"]?.boolValue ?? true
+    }
+    /// `calendar.events-inline = true` puts the next event left of the clock on one line.
+    var calendarEventsInline: Bool {
+        calendarConfig?["events-inline"]?.boolValue ?? false
     }
 
     @State private var currentTime = Date()
-    @StateObject private var calendarManager: CalendarManager
-
-    init(configProvider: ConfigProvider) {
-        _calendarManager = StateObject(wrappedValue: CalendarManager(configProvider: configProvider))
-    }
+    @ObservedObject private var calendarManager = CalendarManager.shared
 
     @State private var rect = CGRect()
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common)
         .autoconnect()
 
+    private var nextEvent: EKEvent? {
+        calendarShowEvents ? calendarManager.nextEvent : nil
+    }
+
     var body: some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            Text(formattedTime(pattern: format, from: currentTime))
-                .fontWeight(.semibold)
-            if let event = calendarManager.nextEvent, calendarShowEvents {
-                Text(eventText(for: event))
+        let layout =
+            calendarEventsInline
+            ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            : AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+        layout {
+            if calendarEventsInline, let nextEvent {
+                inlineEventView(nextEvent)
+            }
+            HStack(spacing: 4) {
+                if let label {
+                    Text(label)
+                        .opacity(0.6)
+                }
+                Text(formattedTime(pattern: format, from: currentTime))
+                    .fontWeight(.semibold)
+            }
+            if !calendarEventsInline, let nextEvent {
+                Text(eventText(for: nextEvent))
                     .opacity(0.8)
                     .font(.subheadline)
             }
@@ -66,13 +85,53 @@ struct TimeWidget: View {
             case "notification-center":
                 SystemUIHelper.openNotificationCenter()
             default:
-                MenuBarPopup.show(rect: rect, id: "calendar") {
-                    CalendarPopup(
-                        calendarManager: calendarManager,
-                        configProvider: configProvider)
-                }
+                showCalendarPopup()
             }
         }
+    }
+
+    private func showCalendarPopup() {
+        MenuBarPopup.show(rect: rect, id: "calendar") {
+            CalendarPopup(
+                calendarManager: calendarManager,
+                configProvider: configProvider)
+        }
+    }
+
+    /// Accent text in the 5 minutes before the event, an accent pill in the
+    /// first 2 minutes after it starts. A click joins its meeting link.
+    private func inlineEventView(_ event: EKEvent) -> some View {
+        let urgency = EventUrgency(event: event, now: currentTime)
+        let link = calendarManager.meetingLink(for: event)
+        return HStack(spacing: 4) {
+            if link != nil {
+                Image(systemName: "video.fill")
+                    .font(.caption)
+            }
+            Text(eventText(for: event, maxTitleLength: 40))
+                .lineLimit(1)
+        }
+        .foregroundStyle(
+            urgency == .started
+                ? Color.white
+                : urgency == .soon ? Color.accentColor : Color.foregroundOutside
+        )
+        .opacity(urgency == .none ? 0.8 : 1)
+        .padding(.horizontal, urgency == .started ? 6 : 0)
+        .background {
+            if urgency == .started {
+                Capsule().fill(Color.accentColor).padding(.vertical, -2)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let link {
+                link.join()
+            } else {
+                showCalendarPopup()
+            }
+        }
+        .help(link.map { "Join \($0.service.displayName)" } ?? "")
     }
 
     // Format the current time.
@@ -92,8 +151,10 @@ struct TimeWidget: View {
     }
 
     // Create text for the calendar event.
-    private func eventText(for event: EKEvent) -> String {
-        var text = event.title ?? ""
+    private func eventText(for event: EKEvent, maxTitleLength: Int = .max) -> String {
+        let title = event.title ?? ""
+        var text =
+            title.count > maxTitleLength ? String(title.prefix(maxTitleLength)) + "…" : title
         if !event.isAllDay {
             text += " ("
             text += formattedTime(
@@ -109,7 +170,7 @@ struct TimeWidget_Previews: PreviewProvider {
         let provider = ConfigProvider(config: ConfigData())
 
         ZStack {
-            TimeWidget(configProvider: provider)
+            TimeWidget()
                 .environmentObject(provider)
         }.frame(width: 500, height: 100)
     }
