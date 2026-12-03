@@ -5,6 +5,8 @@ struct MenuBarView: View {
     @ObservedObject var configManager = ConfigManager.shared
     @State private var widgetItems: [TomlWidgetItem] = []
     @State private var draggingItem: TomlWidgetItem?
+    @State private var notch: BarNotch?
+    @State private var overflow = MenuBarOverflow()
 
     private var displayedFingerprint: String {
         configManager.config.rootToml.widgets.displayed
@@ -23,8 +25,14 @@ struct MenuBarView: View {
                 .none
             }
 
-        HStack(spacing: 0) {
-            HStack(spacing: configManager.config.experimental.foreground.spacing) {
+        GeometryReader { geometry in
+            MenuBarLayout(
+                originX: geometry.frame(in: .global).minX,
+                notch: notch,
+                spacing: configManager.config.experimental.foreground.spacing,
+                overflow: overflow,
+                onOverflowChange: { overflow = $0 }
+            ) {
                 Color.clear
                     .frame(width: 1)
                     .onDrop(
@@ -36,6 +44,7 @@ struct MenuBarView: View {
                             onReorderComplete: persistWidgetOrder
                         )
                     )
+                    .menuBarItemRole(MenuBarItemRole(kind: .widget, pinned: true))
 
                 ForEach(widgetItems, id: \.instanceID) { item in
                     buildView(for: item)
@@ -53,13 +62,20 @@ struct MenuBarView: View {
                                 onReorderComplete: persistWidgetOrder
                             )
                         )
+                        .menuBarItemRole(layoutRole(for: item))
+                }
+
+                overflowWidget(for: .left)
+                overflowWidget(for: .right)
+
+                if !widgetItems.contains(where: { $0.id == "system-banner" }) {
+                    SystemBannerWidget(withLeftPadding: true)
+                        .menuBarItemRole(MenuBarItemRole(kind: .trailingAttachment, pinned: true))
                 }
             }
-
-            if !widgetItems.contains(where: { $0.id == "system-banner" }) {
-                SystemBannerWidget(withLeftPadding: true)
-            }
+            .environment(\.barNotch, notch)
         }
+        .background(BarScreenReader { notch = BarNotch(screen: $0) })
         .foregroundStyle(Color.foregroundOutside)
         .frame(height: max(configManager.config.experimental.foreground.resolveHeight(), 1.0))
         .frame(maxWidth: .infinity)
@@ -78,6 +94,31 @@ struct MenuBarView: View {
 
     private func persistWidgetOrder() {
         configManager.updateDisplayedWidgets(widgetItems)
+    }
+
+    private func overflowWidget(for side: MenuBarOverflow.Side) -> some View {
+        let hiddenIDs = overflow[side]
+        return OverflowWidget(
+            side: side,
+            items: widgetItems.filter { hiddenIDs.contains($0.instanceID) },
+            hostedView: { AnyView(buildView(for: $0)) }
+        )
+        .menuBarItemRole(MenuBarItemRole(kind: .overflowPill, side: side))
+    }
+
+    private func layoutRole(for item: TomlWidgetItem) -> MenuBarItemRole {
+        switch normalizedWidgetID(item.id) {
+        case "spacer":
+            MenuBarItemRole(kind: .spacer)
+        case "notch":
+            MenuBarItemRole(kind: .notch)
+        case "divider":
+            MenuBarItemRole(kind: .widget)
+        case "default.spaces", "system-banner":
+            MenuBarItemRole(kind: .widget, pinned: true)
+        default:
+            MenuBarItemRole(kind: .widget, overflowID: item.instanceID)
+        }
     }
 
     @ViewBuilder
@@ -128,7 +169,11 @@ struct MenuBarView: View {
                 .environmentObject(config)
 
         case "spacer":
-            Spacer().frame(minWidth: 50, maxWidth: .infinity)
+            // Sized by `MenuBarLayout`.
+            Spacer(minLength: 0)
+
+        case "notch":
+            NotchWidget()
 
         case "divider":
             Rectangle()
