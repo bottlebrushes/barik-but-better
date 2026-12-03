@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         
         MenuBarPopup.setup()
+        ScriptWidgetManager.shared.start()
+        BarikCommandListener.shared.start()
         setupPanels()
         setupContextMenuMonitor()
         setupMenuBarRevealMonitor()

@@ -1,0 +1,51 @@
+#!/bin/sh
+# barik: control the running Barik bar.
+#
+#   barik trigger <event>   re-run script widgets that list <event> in `events`
+#   barik reload            read the config file again
+#   barik zen [on|off]      turn zen mode on or off (no argument toggles)
+#
+# Commands go to Barik as distributed notifications; nothing happens when
+# Barik is not running.
+
+usage() {
+    cat >&2 <<'EOF'
+usage: barik trigger <event>
+       barik reload
+       barik zen [on|off]
+EOF
+    exit 64
+}
+
+post() {
+    osascript -l JavaScript -e '
+ObjC.import("Foundation");
+function run(argv) {
+    $.NSDistributedNotificationCenter.defaultCenter
+        .postNotificationNameObjectUserInfoDeliverImmediately(argv[0], argv[1], $(), true);
+}' "com.barik.$1" "$2" >/dev/null
+}
+
+case "$1" in
+trigger)
+    [ $# -eq 2 ] && [ -n "$2" ] || usage
+    post trigger "$2"
+    ;;
+reload)
+    [ $# -eq 1 ] || usage
+    post reload ""
+    ;;
+zen)
+    [ $# -le 2 ] || usage
+    case "${2:-toggle}" in
+    on | off | toggle) post zen "${2:-toggle}" ;;
+    *) usage ;;
+    esac
+    ;;
+-h | --help | help)
+    sed -n '2,9s/^# \{0,1\}//p' "$0"
+    ;;
+*)
+    usage
+    ;;
+esac

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct MenuBarView: View {
     @ObservedObject var configManager = ConfigManager.shared
+    @ObservedObject private var zenMode = ZenMode.shared
     @State private var widgetItems: [TomlWidgetItem] = []
     @State private var draggingItem: TomlWidgetItem?
 
@@ -37,7 +38,10 @@ struct MenuBarView: View {
                         )
                     )
 
-                ForEach(widgetItems, id: \.instanceID) { item in
+                ForEach(
+                    widgetItems.filter { !zenMode.hides($0.id, in: configManager.config) },
+                    id: \.instanceID
+                ) { item in
                     buildView(for: item)
                         .opacity(draggingItem?.instanceID == item.instanceID ? 0.5 : 1.0)
                         .onDrag {
@@ -135,6 +139,11 @@ struct MenuBarView: View {
 
         case "system-banner":
             SystemBannerWidget()
+
+        case _ where widgetID.hasPrefix(ScriptWidgetManager.idPrefix):
+            ScriptWidget(
+                model: ScriptWidgetManager.shared.model(
+                    named: String(item.id.dropFirst(ScriptWidgetManager.idPrefix.count))))
 
         default:
             Text("?\(widgetID)?").foregroundColor(.red)
