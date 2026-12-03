@@ -12,6 +12,10 @@ final class MenuBarContextMenu: NSMenu, NSMenuDelegate {
         ("default.codex-usage", "Codex Usage"),
         ("default.pomodoro", "Pomodoro"),
         ("default.countdown", "Countdown"),
+        ("default.caffeinate", "Caffeinate"),
+        ("default.cpu", "CPU"),
+        ("default.ram", "Memory"),
+        ("default.netspeed", "Network Speed"),
     ]
 
     override init(title: String = "") {
