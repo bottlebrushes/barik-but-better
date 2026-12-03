@@ -74,4 +74,10 @@ final class SystemUIHelper {
         let accessEnabled = AXIsProcessTrustedWithOptions(options)
         return accessEnabled
     }
+
+    /// Checks for accessibility permissions without showing the system prompt
+    static var isAccessibilityTrusted: Bool {
+        let options: NSDictionary = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false]
+        return AXIsProcessTrustedWithOptions(options)
+    }
 }

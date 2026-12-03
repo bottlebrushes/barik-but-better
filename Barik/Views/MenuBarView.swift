@@ -192,6 +192,14 @@ struct MenuBarView: View {
             NetSpeedWidget()
                 .environmentObject(config)
 
+        case "default.appmenus":
+            AppMenusWidget()
+                .environmentObject(config)
+
+        case "default.statusitems":
+            StatusItemsWidget()
+                .environmentObject(config)
+
         case "spacer":
             // Sized by `MenuBarLayout`.
             Spacer(minLength: 0)

@@ -17,6 +17,8 @@ final class MenuBarContextMenu: NSMenu, NSMenuDelegate {
         ("default.cpu", "CPU"),
         ("default.ram", "Memory"),
         ("default.netspeed", "Network Speed"),
+        ("default.appmenus", "App Menus"),
+        ("default.statusitems", "Status Items"),
     ]
 
     override init(title: String = "") {
