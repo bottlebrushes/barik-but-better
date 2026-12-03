@@ -5,8 +5,16 @@ import SwiftUI
 // MARK: - Image Cache
 
 /// A singleton cache for storing downloaded NSImage objects.
+///
+/// The now playing artwork from media-control is written to a new file for each track, so an entry is looked up
+/// again only while its track plays. The limit keeps the current track's sizes, for the bar and the popup, and a few
+/// recent ones, instead of piling up past tracks.
 final class ImageCache {
-    static let shared = NSCache<NSString, NSImage>()
+    static let shared: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 8
+        return cache
+    }()
 }
 
 // MARK: - Image Loader

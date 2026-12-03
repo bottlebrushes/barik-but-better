@@ -18,6 +18,13 @@ A fork of [barik](https://github.com/mocki-toki/barik) with active improvements 
 - **Improved WiFi popup** - macOS-style controls and better network information
 - **New weather popup** - Hourly forecast using Open-Meteo API
 - **Fixed popup positioning** - Consistent popup positioning across all widgets
+- **Works on macOS 27** - Clicks reach the bar while the menu bar is auto-hidden, and pointing at a notification banner brings it above the bar so its close button works
+- **Notch-aware layout** - A `notch` item keeps widgets clear of the notch; widgets that don't fit collapse into a `+N` pill
+- **Now Playing for any player** - With [`media-control`](https://github.com/ungive/media-control) installed, shows browsers and every other player, with seeking
+- **Script widgets** - Draw any shell command's JSON output in the bar, refreshed on an interval, as a stream, or on `barik trigger`
+- **Spaces drag and drop** - Drag a window icon onto another space to move it, or a space onto another to swap them
+- **New widgets** - Volume and output device, next meeting with one-click join, CPU, memory, network speed, caffeinate, app menus, status items
+- **Zen mode and Launch at Login** - From the right-click menu
 
 ---
 
@@ -170,6 +177,102 @@ blur = 3                                     # background type: from 1 to 6 for 
 
 Currently, you can customize the order of widgets (time, indicators, etc.) and adjust some of their settings. Soon, you’ll also be able to add custom widgets and completely change **barik**'s appearance—making it almost unrecognizable (hello, r/unixporn!).
 
+## Widgets and options added in this fork
+
+Add any of these ids to `widgets.displayed`. All settings are optional; defaults are shown.
+
+```toml
+[widgets]
+displayed = ["default.spaces", "notch", "spacer", "default.nextmeeting", "default.volume", "default.battery", "default.time"]
+
+[widgets.default.spaces]
+space.show-empty = false          # also show spaces with no windows
+window.show-title-on-notch = false # focused window title on a notched display
+
+[widgets.default.volume]
+show-percentage = false
+scroll-enabled = true             # scroll over the widget to change volume
+scroll-step = 5
+show-input-devices = true
+
+[widgets.default.nextmeeting]     # next or current meeting with a Join button
+only-meetings = true              # only events with a Meet/Zoom/Teams/Webex link
+lookahead-hours = 12
+max-title-length = 30
+
+[widgets.default.time]
+label = "LON"                     # dimmed text before the time, for a second clock with time-zone
+# show-events = false             # overrides calendar.show-events for this widget
+
+[widgets.default.time.calendar]
+events-inline = false             # next event left of the clock; click joins its meeting
+
+[widgets.default.nowplaying]
+# media-control-path = "~/bin/media-control"  # only outside /opt/homebrew/bin and /usr/local/bin
+
+[widgets.default.caffeinate]      # keep the Mac awake; the display can still sleep
+click-action = "toggle"           # "toggle" | "popup"; Option-click does the other
+keep-display-awake = false
+show-remaining = true
+durations = [15, 30, 60, 120]
+
+[widgets.default.cpu]
+warning-level = 70
+critical-level = 90
+update-interval = 2
+
+[widgets.default.ram]
+display = "percentage"            # "percentage" | "used"
+update-interval = 2
+
+[widgets.default.netspeed]
+interface = "auto"
+layout = "stacked"                # "stacked" | "inline"
+update-interval = 2
+
+[widgets.default.appmenus]        # front app's menus (needs Accessibility)
+visibility = "always"             # "always" | "hover" | "click"
+max-menus = 8
+show-apple-menu = false
+
+[widgets.default.statusitems]     # other apps' menu bar icons behind a chevron (needs Accessibility)
+show-system-items = true
+icon-size = 16
+
+[zen]
+hide = ["default.weather"]        # widgets hidden while Zen Mode is on (right-click menu or `barik zen`)
+```
+
+CPU, memory and network sampling pauses while the bar is hidden or the Mac sleeps, and only runs while one of those widgets is shown.
+
+### Script widgets
+
+Any `script.<name>` in `widgets.displayed` runs a shell command and draws the JSON it prints:
+
+```toml
+[widgets.script.uptime]
+command = "~/.config/barik/uptime.sh"
+mode = "interval"        # "interval" | "stream" (one JSON document per output line)
+interval = 60            # seconds; 0 = only at start, on events and after clicks
+timeout = 10
+events = ["uptime_change"]
+```
+
+```json
+{"items":[{"icon":"clock","label":"3 days","color":"green","style":"pill",
+  "click":"open -b com.apple.ActivityMonitor","popup":["plain row",{"icon":"sf:gear","label":"Settings"}]}]}
+```
+
+`icon` takes an SF Symbol name, `sf:<symbol>`, `text:<chars>` (emoji work), or `app:<bundle id>`. `color` takes a name (`accent`, `red`, `green`, …) or `#rrggbb`. The command gets `BARIK_WIDGET` and `BARIK_EVENT` in its environment. A failing command shows a ⚠ with its error instead of breaking the bar.
+
+`scripts/barik` talks to the running app:
+
+```sh
+scripts/barik trigger <event>   # re-run script widgets listening for <event>
+scripts/barik reload            # reload the config file
+scripts/barik zen [on|off]      # toggle Zen Mode
+```
+
 ## Future Plans
 
 I'm not planning to stick to minimal functionality—exciting new features are coming soon! The roadmap includes full style customization, the ability to create custom widgets or extend existing ones, and a public **Store** where you can share your styles and widgets.
@@ -178,22 +281,18 @@ Soon, you'll also be able to place widgets not just at the top, but at the botto
 
 ## What to do if the currently playing song is not displayed in the Now Playing widget?
 
-Unfortunately, macOS does not support access to its API that allows music control. Fortunately, there is a workaround using Apple Script or a service API, but this requires additional work to integrate each service. Currently, the Now Playing widget supports the following services:
+Install [`media-control`](https://github.com/ungive/media-control) (`brew install media-control`). Barik picks it up automatically and then shows whatever Control Center shows, including browsers.
+
+Without it, the Now Playing widget supports:
 
 1. Spotify (requires the desktop application)
 2. Apple Music (requires the desktop application)
-
-Create an issue so we can add your favorite music service: https://github.com/bettercoderthanyou/barik-but-better/issues/new
 
 ## Where Are the Menu Items?
 
 [#5](https://github.com/mocki-toki/barik/issues/5), [#1](https://github.com/mocki-toki/barik/issues/1)
 
-Menu items (such as File, Edit, View, etc.) are not currently supported, but they are planned for future releases. However, you can use [Raycast](https://www.raycast.com/), which supports menu items through an interface similar to Spotlight. I personally use it with the `option + tab` shortcut, and it works very well.
-
-If you’re accustomed to using menu items from the system menu bar, simply move your mouse to the top of the screen to reveal the system menu bar, where they will be available.
-
-<img src="resources/raycast-menu-items.jpeg" alt="Raycast Menu Items">
+Add the `default.appmenus` widget to show the front app's menus in the bar, and `default.statusitems` for other apps' menu bar icons. Both need the Accessibility permission. You can still move the mouse to the top of the screen to reveal the system menu bar.
 
 ## Contributing
 

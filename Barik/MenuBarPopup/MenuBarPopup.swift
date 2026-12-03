@@ -1,6 +1,6 @@
 import SwiftUI
 
-private var panel: NSPanel?
+private var panel: HidingPanel?
 
 class HidingPanel: NSPanel, NSWindowDelegate {
     var hideWorkItem: DispatchWorkItem?
@@ -22,33 +22,33 @@ class HidingPanel: NSPanel, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        NotificationCenter.default.post(name: .willHideWindow, object: nil)
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.orderOut(nil)
-        }
-        hideWorkItem = workItem
-        let duration = Double(Constants.menuBarPopupAnimationDurationInMilliseconds) / 1000.0
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: workItem)
+        // Something else took keyboard focus, so it stays there.
+        MenuBarPopup.hide(restoringFocus: false)
+    }
+
+    /// Escape closes the popup, as it does a menu. It reaches here whether the panel or a control in the popup has
+    /// keyboard focus, unless the focused control handles Escape itself.
+    override func cancelOperation(_ sender: Any?) {
+        MenuBarPopup.hide(restoringFocus: true)
     }
 }
 
 class MenuBarPopup {
     static var lastContentIdentifier: String? = nil
+    /// The popup is shown or appearing, as opposed to hidden or disappearing.
+    private static var isShown = false
+    /// The app that was frontmost when the popup opened, which gets keyboard focus back when it closes.
+    private static var previousApp: NSRunningApplication?
+    /// Watches clicks in other apps while the popup is shown, which close it.
+    private static var outsideClickMonitor: Any?
 
     static func show<Content: View>(
         rect: CGRect, id: String, @ViewBuilder content: @escaping () -> Content
     ) {
         guard let panel = panel else { return }
 
-        if panel.isKeyWindow, lastContentIdentifier == id {
-            NotificationCenter.default.post(name: .willHideWindow, object: nil)
-            let duration =
-                Double(Constants.menuBarPopupAnimationDurationInMilliseconds)
-                / 1000.0
-            DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
-                panel.orderOut(nil)
-                lastContentIdentifier = nil
-            }
+        if isShown, panel.isKeyWindow, lastContentIdentifier == id {
+            hide(restoringFocus: true)
             return
         }
 
@@ -57,9 +57,16 @@ class MenuBarPopup {
             && (lastContentIdentifier != nil && lastContentIdentifier != id)
         lastContentIdentifier = id
 
-        if let hidingPanel = panel as? HidingPanel {
-            hidingPanel.hideWorkItem?.cancel()
-            hidingPanel.hideWorkItem = nil
+        panel.hideWorkItem?.cancel()
+        panel.hideWorkItem = nil
+
+        if !panel.isKeyWindow {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            previousApp = frontmost == NSRunningApplication.current ? nil : frontmost
+        }
+        if !isShown {
+            isShown = true
+            startOutsideClickMonitor()
         }
 
         if panel.isKeyWindow {
@@ -98,6 +105,59 @@ class MenuBarPopup {
                     name: .willShowWindow, object: nil)
             }
         }
+    }
+
+    /// Hides the popup: clicking its widget again, pressing Escape, clicking another app, or the panel losing key
+    /// status. Ordering the panel out also makes it lose key status, which then finds the popup already hiding.
+    /// - Parameter restoringFocus: Give keyboard focus back to the app that had it before the popup opened, when
+    ///   the popup closes by itself rather than because something else took focus.
+    static func hide(restoringFocus: Bool) {
+        guard isShown, let panel = panel else { return }
+        isShown = false
+        stopOutsideClickMonitor()
+        // End editing now, so a focused field in the popup commits its text and stops taking keystrokes.
+        panel.makeFirstResponder(nil)
+        NotificationCenter.default.post(name: .willHideWindow, object: nil)
+
+        let workItem = DispatchWorkItem {
+            panel.hideWorkItem = nil
+            lastContentIdentifier = nil
+            panel.orderOut(nil)
+            if restoringFocus {
+                restoreFocus()
+            }
+            previousApp = nil
+        }
+        panel.hideWorkItem = workItem
+        let duration =
+            Double(Constants.menuBarPopupAnimationDurationInMilliseconds) / 1000.0
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: workItem)
+    }
+
+    /// Ordering the panel out hands keyboard focus back to the active app by itself, as the panel never activates
+    /// Barik. Should Barik have become active while the popup was open, it gives activation back to the app that was
+    /// frontmost before, instead of keeping it.
+    private static func restoreFocus() {
+        guard NSApp.isActive, let app = previousApp, !app.isTerminated else { return }
+        NSApp.yieldActivation(to: app)
+        app.activate()
+    }
+
+    /// A click in another app closes the popup. Usually that app also takes key status from the panel, but not when
+    /// it is a panel that does not take keyboard focus, or the system menu bar.
+    private static func startOutsideClickMonitor() {
+        guard outsideClickMonitor == nil else { return }
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { _ in
+            hide(restoringFocus: false)
+        }
+    }
+
+    private static func stopOutsideClickMonitor() {
+        guard let monitor = outsideClickMonitor else { return }
+        NSEvent.removeMonitor(monitor)
+        outsideClickMonitor = nil
     }
 
     static func setup() {

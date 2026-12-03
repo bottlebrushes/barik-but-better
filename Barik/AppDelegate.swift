@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let contextMenu = MenuBarContextMenu()
     private var eventMonitor: Any?
     private var menuBarRevealMonitor: MenuBarRevealMonitor?
+    private var notificationBannerYield: NotificationBannerYield?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let error = ConfigManager.shared.initError {
@@ -23,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         
         MenuBarPopup.setup()
+        ScriptWidgetManager.shared.start()
+        BarikCommandListener.shared.start()
         setupPanels()
         setupContextMenuMonitor()
         setupMenuBarRevealMonitor()
@@ -47,11 +50,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the bar at `kCGStatusWindowLevel`, which swallows every click. Keep the
     /// bar one level above it while the menu bar is hidden, and back at its
     /// normal level while the menu bar is revealed so the menu bar stays usable.
+    /// Notification banners sit below that shield, so the bar also drops back
+    /// while the pointer is on a banner, keeping its dismiss button reachable.
     private func setupMenuBarRevealMonitor() {
         guard #available(macOS 27.0, *) else { return }
         menuBarRevealMonitor = MenuBarRevealMonitor { [weak self] in
             self?.updateMenuBarPanelLevel()
         }
+        guard menuBarRevealMonitor != nil else { return }
+        let bannerYield = NotificationBannerYield { [weak self] in
+            self?.updateMenuBarPanelLevel()
+        }
+        if let menuBarPanel { bannerYield.attach(to: menuBarPanel) }
+        notificationBannerYield = bannerYield
         // The menu bar can be revealed on one space and hidden on another.
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
@@ -63,7 +74,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateMenuBarPanelLevel() {
         guard let panel = menuBarPanel else { return }
-        let aboveMenuBarShield = menuBarRevealMonitor.map { !$0.isMenuBarVisible } ?? false
+        let menuBarHidden = menuBarRevealMonitor.map { !$0.isMenuBarVisible } ?? false
+        let yieldingToBanner = notificationBannerYield?.isYielding ?? false
+        let aboveMenuBarShield = menuBarHidden && !yieldingToBanner
         let level =
             aboveMenuBarShield
             ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 1)
@@ -125,7 +138,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return event
             }
             let locationInView = contentView.convert(event.locationInWindow, from: nil)
-            self.contextMenu.popUp(
+            // Widgets lay out in SwiftUI's top-left coordinates.
+            let widgetPoint =
+                contentView.isFlipped
+                ? locationInView
+                : CGPoint(x: locationInView.x, y: contentView.bounds.height - locationInView.y)
+            let menu = StatusItemsManager.shared.contextMenu(at: widgetPoint) ?? self.contextMenu
+            menu.popUp(
                 positioning: nil, at: locationInView, in: contentView)
             return nil
         }

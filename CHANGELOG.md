@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; pointing at a notification banner brings it above the bar so its close button works
+- Spaces: windows hidden instead of closed no longer stay in the bar; drag a window icon onto another space to move it, or a space onto another to swap them; `space.show-empty`
+- Notch-aware layout: `notch` item, and widgets that don't fit move into a `+N` pill
+- Now Playing shows any player (including browsers) when `media-control` is installed, with seeking from the popup
+- Script widgets (`script.<name>`), `scripts/barik` CLI, and Zen Mode
+- New widgets: `default.volume`, `default.nextmeeting`, `default.cpu`, `default.ram`, `default.netspeed`, `default.caffeinate`, `default.appmenus`, `default.statusitems`
+- Time widget: `label`, per-widget `show-events`, `calendar.events-inline`; join buttons for Meet/Zoom/Teams/Webex events
+- Calendar refreshes on calendar changes instead of polling and skips canceled and declined events
+- External commands (yabai, AeroSpace) time out instead of freezing the bar; Escape closes popups
+- Launch at Login in the right-click menu
+
 ## 0.5.1
 
 > This release was supported by **ALinuxPerson** _(help with the appearance configuration, 1 issue)_, **bake** _(1 issue)_ and **Oery** _(1 issue)_

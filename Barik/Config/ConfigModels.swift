@@ -7,6 +7,8 @@ struct RootToml: Decodable {
     var aerospace: AerospaceConfig?
     var keybinds: KeybindsConfig?
     var experimental: ExperimentalConfig?
+    var zen: ZenConfig?
+    var script: ScriptRootConfig?
     var widgets: WidgetsSection
 
     init() {
@@ -14,6 +16,8 @@ struct RootToml: Decodable {
         self.yabai = nil
         self.aerospace = nil
         self.keybinds = nil
+        self.zen = nil
+        self.script = nil
         self.widgets = WidgetsSection(displayed: [], others: [:])
     }
 }
@@ -43,6 +47,10 @@ struct Config {
     
     var experimental: ExperimentalConfig {
         rootToml.experimental ?? ExperimentalConfig()
+    }
+
+    var zen: ZenConfig {
+        rootToml.zen ?? ZenConfig()
     }
 }
 
