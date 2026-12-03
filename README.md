@@ -18,7 +18,7 @@ A fork of [barik](https://github.com/mocki-toki/barik) with active improvements 
 - **Improved WiFi popup** - macOS-style controls and better network information
 - **New weather popup** - Hourly forecast using Open-Meteo API
 - **Fixed popup positioning** - Consistent popup positioning across all widgets
-- **Works on macOS 27** - Clicks reach the bar while the menu bar is auto-hidden, and notification banners draw above the bar
+- **Works on macOS 27** - Clicks reach the bar while the menu bar is auto-hidden, and pointing at a notification banner brings it above the bar so its close button works
 - **Notch-aware layout** - A `notch` item keeps widgets clear of the notch; widgets that don't fit collapse into a `+N` pill
 - **Now Playing for any player** - With [`media-control`](https://github.com/ungive/media-control) installed, shows browsers and every other player, with seeking
 - **Script widgets** - Draw any shell command's JSON output in the bar, refreshed on an interval, as a stream, or on `barik trigger`

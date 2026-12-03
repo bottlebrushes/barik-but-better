@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; notification banners draw above the bar
+- Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; pointing at a notification banner brings it above the bar so its close button works
 - Spaces: windows hidden instead of closed no longer stay in the bar; drag a window icon onto another space to move it, or a space onto another to swap them; `space.show-empty`
 - Notch-aware layout: `notch` item, and widgets that don't fit move into a `+N` pill
 - Now Playing shows any player (including browsers) when `media-control` is installed, with seeking from the popup

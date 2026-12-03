@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let contextMenu = MenuBarContextMenu()
     private var eventMonitor: Any?
     private var menuBarRevealMonitor: MenuBarRevealMonitor?
-    private var notificationBannerMonitor: NotificationBannerMonitor?
+    private var notificationBannerYield: NotificationBannerYield?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let error = ConfigManager.shared.initError {
@@ -51,16 +51,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// bar one level above it while the menu bar is hidden, and back at its
     /// normal level while the menu bar is revealed so the menu bar stays usable.
     /// Notification banners sit below that shield, so the bar also drops back
-    /// while a banner overlaps it, letting the banner draw on top.
+    /// while the pointer is on a banner, keeping its dismiss button reachable.
     private func setupMenuBarRevealMonitor() {
         guard #available(macOS 27.0, *) else { return }
         menuBarRevealMonitor = MenuBarRevealMonitor { [weak self] in
             self?.updateMenuBarPanelLevel()
         }
         guard menuBarRevealMonitor != nil else { return }
-        notificationBannerMonitor = NotificationBannerMonitor(
-            barHeight: { ConfigManager.shared.config.experimental.foreground.resolveHeight() },
-            onChange: { [weak self] in self?.updateMenuBarPanelLevel() })
+        let bannerYield = NotificationBannerYield { [weak self] in
+            self?.updateMenuBarPanelLevel()
+        }
+        if let menuBarPanel { bannerYield.attach(to: menuBarPanel) }
+        notificationBannerYield = bannerYield
         // The menu bar can be revealed on one space and hidden on another.
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
@@ -73,8 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateMenuBarPanelLevel() {
         guard let panel = menuBarPanel else { return }
         let menuBarHidden = menuBarRevealMonitor.map { !$0.isMenuBarVisible } ?? false
-        let bannerOverBar = notificationBannerMonitor?.isBannerOverlappingBar ?? false
-        let aboveMenuBarShield = menuBarHidden && !bannerOverBar
+        let yieldingToBanner = notificationBannerYield?.isYielding ?? false
+        let aboveMenuBarShield = menuBarHidden && !yieldingToBanner
         let level =
             aboveMenuBarShield
             ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 1)
