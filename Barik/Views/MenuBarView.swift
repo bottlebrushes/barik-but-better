@@ -176,6 +176,22 @@ struct MenuBarView: View {
             CountdownWidget()
                 .environmentObject(config)
 
+        case "default.caffeinate":
+            CaffeinateWidget()
+                .environmentObject(config)
+
+        case "default.cpu":
+            CPUWidget()
+                .environmentObject(config)
+
+        case "default.ram":
+            RAMWidget()
+                .environmentObject(config)
+
+        case "default.netspeed":
+            NetSpeedWidget()
+                .environmentObject(config)
+
         case "spacer":
             // Sized by `MenuBarLayout`.
             Spacer(minLength: 0)
