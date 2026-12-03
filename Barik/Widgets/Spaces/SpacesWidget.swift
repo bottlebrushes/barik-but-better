@@ -6,26 +6,162 @@ private struct ExpandedGroupedApp: Equatable {
 }
 
 struct SpacesWidget: View {
+    @EnvironmentObject var configProvider: ConfigProvider
     @StateObject var viewModel = SpacesViewModel()
+    @StateObject private var dragModel = SpacesDragModel()
     @State private var expandedGroupedApp: ExpandedGroupedApp?
 
     @ObservedObject var configManager = ConfigManager.shared
     var foregroundHeight: CGFloat { configManager.config.experimental.foreground.resolveHeight() }
 
+    var spaceConfig: ConfigData { configProvider.config["space"]?.dictionaryValue ?? [:] }
+    var showEmpty: Bool { spaceConfig["show-empty"]?.boolValue ?? false }
+
+    private var displayedSpaces: [AnySpace] {
+        showEmpty ? viewModel.spaces : viewModel.spaces.filter { !$0.windows.isEmpty }
+    }
+
     var body: some View {
         HStack(spacing: foregroundHeight < 30 ? 0 : 8) {
-            ForEach(viewModel.spaces) { space in
+            ForEach(displayedSpaces) { space in
                 SpaceView(
                     space: space,
                     expandedGroupedApp: $expandedGroupedApp
                 )
             }
         }
+        .coordinateSpace(.named(SpacesDragModel.coordinateSpace))
+        // Drawn over the whole row so the icon isn't clipped once it leaves
+        // its own space.
+        .overlay {
+            if let windowDrag = dragModel.windowDrag {
+                GeometryReader { geometry in
+                    WindowDragGhost(window: windowDrag.window)
+                        .position(
+                            x: windowDrag.location.x,
+                            y: geometry.size.height / 2
+                        )
+                }
+                .allowsHitTesting(false)
+            }
+        }
         .experimentalConfiguration(horizontalPadding: 5, cornerRadius: 10)
         .animation(.smooth(duration: 0.3), value: viewModel.spaces)
         .foregroundStyle(Color.foreground)
         .environmentObject(viewModel)
-        .zIndex(expandedGroupedApp == nil ? 0 : 1)
+        .environmentObject(dragModel)
+        .zIndex(expandedGroupedApp == nil && !dragModel.isDragging ? 0 : 1)
+    }
+}
+
+/// Dragging a window icon onto another space moves the window there; dragging
+/// a space anywhere outside its window icons swaps it with the space it is
+/// dropped on. Both start only after the pointer moves, so taps still work.
+private final class SpacesDragModel: ObservableObject {
+    static let coordinateSpace = "barik.spaces.row"
+
+    struct WindowDrag {
+        let window: AnyWindow
+        let sourceSpaceID: String
+        /// Pointer location in `coordinateSpace`.
+        var location: CGPoint
+    }
+
+    @Published private(set) var windowDrag: WindowDrag?
+    @Published private(set) var draggedSpaceID: String?
+    @Published private(set) var spaceDragOffset: CGFloat = 0
+    @Published private(set) var dropTargetID: String?
+
+    /// Frames of the displayed spaces in `coordinateSpace`, by space ID.
+    var spaceFrames: [String: CGRect] = [:]
+
+    var isDragging: Bool { windowDrag != nil || draggedSpaceID != nil }
+
+    func windowDragChanged(
+        _ window: AnyWindow, from source: AnySpace, location: CGPoint,
+        spaces: [AnySpace]
+    ) {
+        windowDrag = WindowDrag(
+            window: window, sourceSpaceID: source.id, location: location)
+        updateDropTarget(atX: location.x, excluding: source.id, spaces: spaces)
+    }
+
+    /// Moves the dragged window if it was dropped on a space. Returns whether
+    /// it was.
+    func endWindowDrag(_ viewModel: SpacesViewModel) -> Bool {
+        let drag = windowDrag
+        let targetID = dropTargetID
+        withAnimation(.smooth(duration: 0.25)) {
+            windowDrag = nil
+            dropTargetID = nil
+        }
+        guard let drag, let targetID,
+            let source = viewModel.spaces.first(where: { $0.id == drag.sourceSpaceID }),
+            let target = viewModel.spaces.first(where: { $0.id == targetID })
+        else { return false }
+        viewModel.moveWindow(drag.window, from: source, to: target)
+        return true
+    }
+
+    func spaceDragChanged(
+        _ space: AnySpace, translation: CGFloat, location: CGPoint,
+        spaces: [AnySpace]
+    ) {
+        draggedSpaceID = space.id
+        spaceDragOffset = translation
+        updateDropTarget(atX: location.x, excluding: space.id, spaces: spaces)
+    }
+
+    /// Swaps the dragged space with the one it was dropped on. Returns whether
+    /// it was dropped on one.
+    func endSpaceDrag(_ viewModel: SpacesViewModel) -> Bool {
+        let sourceID = draggedSpaceID
+        let targetID = dropTargetID
+        withAnimation(.smooth(duration: 0.25)) {
+            draggedSpaceID = nil
+            spaceDragOffset = 0
+            dropTargetID = nil
+        }
+        guard let sourceID, let targetID,
+            let source = viewModel.spaces.first(where: { $0.id == sourceID }),
+            let target = viewModel.spaces.first(where: { $0.id == targetID })
+        else { return false }
+        viewModel.swapSpaces(source, target)
+        return true
+    }
+
+    private func updateDropTarget(
+        atX x: CGFloat, excluding sourceID: String, spaces: [AnySpace]
+    ) {
+        let target = spaces.first { space in
+            guard space.id != sourceID, !space.isNativeFullscreen,
+                let frame = spaceFrames[space.id]
+            else { return false }
+            return frame.minX <= x && x <= frame.maxX
+        }?.id
+        if target != dropTargetID {
+            withAnimation(.smooth(duration: 0.15)) { dropTargetID = target }
+        }
+    }
+}
+
+/// The icon that follows the pointer while a window is dragged.
+private struct WindowDragGhost: View {
+    let window: AnyWindow
+
+    var body: some View {
+        Group {
+            if let icon = window.appIcon {
+                Image(nsImage: icon)
+                    .resizable()
+            } else {
+                Image(systemName: "questionmark.circle")
+                    .resizable()
+            }
+        }
+        .frame(width: 21, height: 21)
+        .scaleEffect(1.15)
+        .shadow(color: .iconShadow, radius: 4)
     }
 }
 
@@ -33,6 +169,7 @@ struct SpacesWidget: View {
 private struct SpaceView: View {
     @EnvironmentObject var configProvider: ConfigProvider
     @EnvironmentObject var viewModel: SpacesViewModel
+    @EnvironmentObject var dragModel: SpacesDragModel
 
     var config: ConfigData { configProvider.config }
     var spaceConfig: ConfigData { config["space"]?.dictionaryValue ?? [:] }
@@ -48,6 +185,7 @@ private struct SpaceView: View {
     @State var isHovered = false
 
     var body: some View {
+        let isDragged = dragModel.draggedSpaceID == space.id
         cardView(expandedContentEnabled: false)
             .overlay(alignment: .leading) {
                 if expandedAppName != nil {
@@ -57,8 +195,54 @@ private struct SpaceView: View {
                     )
                 }
             }
+            .overlay {
+                if dragModel.dropTargetID == space.id {
+                    RoundedRectangle(
+                        cornerRadius: foregroundHeight < 30 ? 0 : 8,
+                        style: .continuous
+                    )
+                    .strokeBorder(Color.foreground.opacity(0.8), lineWidth: 1.5)
+                }
+            }
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(SpacesDragModel.coordinateSpace))
+            } action: { frame in
+                dragModel.spaceFrames[space.id] = frame
+            }
+            .onDisappear {
+                dragModel.spaceFrames[space.id] = nil
+            }
+            .offset(x: isDragged ? dragModel.spaceDragOffset : 0)
+            .scaleEffect(isDragged ? 1.05 : 1)
+            .opacity(isDragged ? 0.85 : 1)
+            // Child taps and window drags take precedence over this.
+            .gesture(
+                swapGesture,
+                including: viewModel.canRearrange && !space.isNativeFullscreen
+                    ? .all : .subviews
+            )
             .animation(.smooth(duration: 0.25), value: expandedAppName)
-            .zIndex(expandedAppName == nil ? 0 : 1)
+            .zIndex(expandedAppName == nil && !isDragged ? 0 : 1)
+    }
+
+    private var swapGesture: some Gesture {
+        DragGesture(
+            minimumDistance: 6,
+            coordinateSpace: .named(SpacesDragModel.coordinateSpace)
+        )
+        .onChanged { value in
+            dragModel.spaceDragChanged(
+                space,
+                translation: value.translation.width,
+                location: value.location,
+                spaces: viewModel.spaces
+            )
+        }
+        .onEnded { _ in
+            if dragModel.endSpaceDrag(viewModel) {
+                expandedGroupedApp = nil
+            }
+        }
     }
 
     private var expandedAppName: String? {
@@ -214,6 +398,7 @@ private struct SpaceView: View {
 private struct WindowView: View {
     @EnvironmentObject var configProvider: ConfigProvider
     @EnvironmentObject var viewModel: SpacesViewModel
+    @EnvironmentObject var dragModel: SpacesDragModel
 
     var config: ConfigData { configProvider.config }
     var windowConfig: ConfigData { config["window"]?.dictionaryValue ?? [:] }
@@ -274,6 +459,8 @@ private struct WindowView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .animation(.smooth, value: isHovered)
         .frame(height: 30)
+        // The ghost following the pointer stands in for the dragged icon.
+        .opacity(dragModel.windowDrag?.window.id == window.id ? 0.3 : 1)
         .contentShape(Rectangle())
         .onTapGesture {
             viewModel.switchToSpace(space)
@@ -281,8 +468,33 @@ private struct WindowView: View {
             viewModel.switchToWindow(window)
             onSelect?()
         }
+        .gesture(
+            moveGesture,
+            including: viewModel.canRearrange && !space.isNativeFullscreen
+                ? .all : .subviews
+        )
         .onHover { value in
             isHovered = value
+        }
+    }
+
+    private var moveGesture: some Gesture {
+        DragGesture(
+            minimumDistance: 6,
+            coordinateSpace: .named(SpacesDragModel.coordinateSpace)
+        )
+        .onChanged { value in
+            dragModel.windowDragChanged(
+                window,
+                from: space,
+                location: value.location,
+                spaces: viewModel.spaces
+            )
+        }
+        .onEnded { _ in
+            if dragModel.endWindowDrag(viewModel) {
+                onSelect?()
+            }
         }
     }
 }

@@ -4,10 +4,20 @@ import Foundation
 
 class SpacesViewModel: ObservableObject {
     @Published var spaces: [AnySpace] = []
+    /// Whether window icons and spaces can be dragged onto other spaces.
+    @Published private(set) var canRearrange = false
     private var provider: AnySpacesProvider?
     private var cancellables: Set<AnyCancellable> = []
     private var spacesById: [String: AnySpace] = [:]
     private var workspaceObservers: [NSObjectProtocol] = []
+    /// Runs rearranging commands and capability checks in order.
+    private let rearrangeQueue = DispatchQueue(
+        label: "com.barik.spaces.rearrange", qos: .userInitiated)
+    /// While set, provider updates are stored but not published, so a drop
+    /// shown optimistically doesn't flash back before the window manager
+    /// reports it.
+    private var isHoldingUpdates = false
+    private var holdGeneration = 0
 
     init() {
         let runningApps = NSWorkspace.shared.runningApplications.compactMap {
@@ -113,19 +123,18 @@ class SpacesViewModel: ObservableObject {
         case .initialState(let spaces):
             spacesById = Dictionary(uniqueKeysWithValues: spaces.map { ($0.id, $0) })
             updatePublishedSpaces()
+            refreshCanRearrange()
         case .focusChanged(let spaceId):
             for (id, space) in spacesById {
                 let newFocused = id == spaceId
                 if space.isFocused != newFocused {
-                    spacesById[id] = AnySpace(
-                        id: space.id, isFocused: newFocused, windows: space.windows)
+                    spacesById[id]?.isFocused = newFocused
                 }
             }
             updatePublishedSpaces()
         case .windowsUpdated(let spaceId, let windows):
-            if let space = spacesById[spaceId] {
-                spacesById[spaceId] = AnySpace(
-                    id: space.id, isFocused: space.isFocused, windows: windows)
+            if spacesById[spaceId] != nil {
+                spacesById[spaceId]?.windows = windows
             }
             updatePublishedSpaces()
         case .spaceCreated(let spaceId):
@@ -138,7 +147,11 @@ class SpacesViewModel: ObservableObject {
     }
 
     private func updatePublishedSpaces() {
-        let sortedSpaces = spacesById.values.sorted { $0.id < $1.id }
+        guard !isHoldingUpdates else { return }
+        let sortedSpaces = spacesById.values.sorted { lhs, rhs in
+            if let l = Int(lhs.id), let r = Int(rhs.id) { return l < r }
+            return lhs.id < rhs.id
+        }
         if sortedSpaces != spaces {
             spaces = sortedSpaces
         }
@@ -146,17 +159,23 @@ class SpacesViewModel: ObservableObject {
 
     private func loadSpaces() {
         DispatchQueue.global(qos: .background).async {
-            guard let provider = self.provider,
-                let spaces = provider.getSpacesWithWindows()
-            else {
-                DispatchQueue.main.async {
-                    self.spaces = []
-                }
-                return
-            }
-            let sortedSpaces = spaces.sorted { $0.id < $1.id }
+            let spaces = self.provider?.getSpacesWithWindows() ?? []
             DispatchQueue.main.async {
-                self.spaces = sortedSpaces
+                self.spacesById = Dictionary(
+                    uniqueKeysWithValues: spaces.map { ($0.id, $0) })
+                self.updatePublishedSpaces()
+                self.refreshCanRearrange()
+            }
+        }
+    }
+
+    private func refreshCanRearrange() {
+        rearrangeQueue.async {
+            let canRearrange = self.provider?.canRearrange() ?? false
+            DispatchQueue.main.async {
+                if self.canRearrange != canRearrange {
+                    self.canRearrange = canRearrange
+                }
             }
         }
     }
@@ -171,6 +190,64 @@ class SpacesViewModel: ObservableObject {
     func switchToWindow(_ window: AnyWindow) {
         DispatchQueue.global(qos: .userInitiated).async {
             self.provider?.focusWindow(windowId: String(window.id))
+        }
+    }
+
+    func moveWindow(_ window: AnyWindow, from source: AnySpace, to target: AnySpace) {
+        guard source.id != target.id else { return }
+        showOptimistically { spaces in
+            for index in spaces.indices {
+                if spaces[index].id == source.id {
+                    spaces[index].windows.removeAll { $0.id == window.id }
+                } else if spaces[index].id == target.id {
+                    spaces[index].windows.append(window)
+                }
+            }
+        }
+        rearrange { provider in
+            provider.moveWindow(windowId: String(window.id), toSpaceId: target.id)
+        }
+    }
+
+    /// Swaps two spaces; the focused space keeps its focus wherever it goes.
+    func swapSpaces(_ first: AnySpace, _ second: AnySpace) {
+        guard first.id != second.id else { return }
+        showOptimistically { spaces in
+            for index in spaces.indices {
+                if spaces[index].id == first.id {
+                    spaces[index].windows = second.windows
+                    spaces[index].isFocused = second.isFocused
+                } else if spaces[index].id == second.id {
+                    spaces[index].windows = first.windows
+                    spaces[index].isFocused = first.isFocused
+                }
+            }
+        }
+        rearrange { provider in
+            provider.swapSpaces(first.id, second.id)
+        }
+    }
+
+    private func showOptimistically(_ change: (inout [AnySpace]) -> Void) {
+        change(&spaces)
+        holdGeneration += 1
+        let generation = holdGeneration
+        isHoldingUpdates = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            guard self.holdGeneration == generation else { return }
+            self.isHoldingUpdates = false
+            self.updatePublishedSpaces()
+        }
+    }
+
+    private func rearrange(_ command: @escaping (AnySpacesProvider) -> Void) {
+        rearrangeQueue.async {
+            guard let provider = self.provider else { return }
+            command(provider)
+            // Event-based providers refresh themselves.
+            if !provider.isEventBased {
+                DispatchQueue.main.async { self.loadSpaces() }
+            }
         }
     }
 }

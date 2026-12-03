@@ -55,11 +55,13 @@ struct YabaiSpace: SpaceModel {
     let id: Int
     var isFocused: Bool
     let isVisible: Bool
+    let isNativeFullscreen: Bool
     var windows: [YabaiWindow] = []
 
     enum CodingKeys: String, CodingKey {
         case id = "index"
         case isFocused = "has-focus"
         case isVisible = "is-visible"
+        case isNativeFullscreen = "is-native-fullscreen"
     }
 }

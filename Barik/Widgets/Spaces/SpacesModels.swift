@@ -42,6 +42,16 @@ protocol SwitchableSpacesProvider: SpacesProvider {
     func focusWindow(windowId: String)
 }
 
+/// A provider whose windows and spaces can be rearranged by dragging them in
+/// the bar.
+protocol RearrangeableSpacesProvider: SpacesProvider {
+    /// Whether moving windows and swapping spaces currently works. Blocking;
+    /// call it off the main thread.
+    func canRearrange() -> Bool
+    func moveWindow(windowId: String, toSpaceId: String)
+    func swapSpaces(_ firstSpaceId: String, _ secondSpaceId: String)
+}
+
 struct AnyWindow: Identifiable, Equatable {
     let id: Int
     let title: String
@@ -65,30 +75,40 @@ struct AnyWindow: Identifiable, Equatable {
 
 struct AnySpace: Identifiable, Equatable {
     let id: String
-    let isFocused: Bool
-    let windows: [AnyWindow]
+    var isFocused: Bool
+    var windows: [AnyWindow]
+    /// macOS fullscreen spaces hold a single app and accept no other windows.
+    let isNativeFullscreen: Bool
 
     init<S: SpaceModel>(_ space: S) {
         if let aero = space as? AeroSpace {
             self.id = aero.workspace
+            self.isNativeFullscreen = false
         } else if let yabai = space as? YabaiSpace {
             self.id = String(yabai.id)
+            self.isNativeFullscreen = yabai.isNativeFullscreen
         } else {
             self.id = "0"
+            self.isNativeFullscreen = false
         }
         self.isFocused = space.isFocused
         self.windows = space.windows.map { AnyWindow($0) }
     }
 
-    init(id: String, isFocused: Bool, windows: [AnyWindow]) {
+    init(
+        id: String, isFocused: Bool, windows: [AnyWindow],
+        isNativeFullscreen: Bool = false
+    ) {
         self.id = id
         self.isFocused = isFocused
         self.windows = windows
+        self.isNativeFullscreen = isNativeFullscreen
     }
 
     static func == (lhs: AnySpace, rhs: AnySpace) -> Bool {
         return lhs.id == rhs.id && lhs.isFocused == rhs.isFocused
             && lhs.windows == rhs.windows
+            && lhs.isNativeFullscreen == rhs.isNativeFullscreen
     }
 }
 
@@ -96,6 +116,10 @@ class AnySpacesProvider {
     private let _getSpacesWithWindows: () -> [AnySpace]?
     private let _focusSpace: ((String, Bool) -> Void)?
     private let _focusWindow: ((String) -> Void)?
+
+    private let _canRearrange: (() -> Bool)?
+    private let _moveWindow: ((String, String) -> Void)?
+    private let _swapSpaces: ((String, String) -> Void)?
 
     private let _isEventBased: Bool
     private let _startObserving: (() -> Void)?
@@ -123,6 +147,20 @@ class AnySpacesProvider {
             _focusWindow = nil
         }
 
+        if let rearrangeable = provider as? any RearrangeableSpacesProvider {
+            _canRearrange = rearrangeable.canRearrange
+            _moveWindow = { windowId, spaceId in
+                rearrangeable.moveWindow(windowId: windowId, toSpaceId: spaceId)
+            }
+            _swapSpaces = { first, second in
+                rearrangeable.swapSpaces(first, second)
+            }
+        } else {
+            _canRearrange = nil
+            _moveWindow = nil
+            _swapSpaces = nil
+        }
+
         if let eventBased = provider as? any EventBasedSpacesProvider {
             _isEventBased = true
             _startObserving = eventBased.startObserving
@@ -146,6 +184,18 @@ class AnySpacesProvider {
 
     func focusWindow(windowId: String) {
         _focusWindow?(windowId)
+    }
+
+    func canRearrange() -> Bool {
+        _canRearrange?() ?? false
+    }
+
+    func moveWindow(windowId: String, toSpaceId: String) {
+        _moveWindow?(windowId, toSpaceId)
+    }
+
+    func swapSpaces(_ firstSpaceId: String, _ secondSpaceId: String) {
+        _swapSpaces?(firstSpaceId, secondSpaceId)
     }
 
     func startObserving() {

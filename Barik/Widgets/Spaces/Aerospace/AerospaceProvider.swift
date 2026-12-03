@@ -1,6 +1,8 @@
 import Foundation
 
-class AerospaceSpacesProvider: SpacesProvider, SwitchableSpacesProvider {
+class AerospaceSpacesProvider: SpacesProvider, SwitchableSpacesProvider,
+    RearrangeableSpacesProvider
+{
     typealias SpaceType = AeroSpace
     let executablePath = ConfigManager.shared.config.aerospace.path
 
@@ -37,7 +39,7 @@ class AerospaceSpacesProvider: SpacesProvider, SwitchableSpacesProvider {
         for i in 0..<resultSpaces.count {
             resultSpaces[i].windows.sort { $0.id < $1.id }
         }
-        return resultSpaces.filter { !$0.windows.isEmpty }
+        return resultSpaces
     }
 
     func focusSpace(spaceId: String, needWindowFocus: Bool) {
@@ -46,6 +48,46 @@ class AerospaceSpacesProvider: SpacesProvider, SwitchableSpacesProvider {
 
     func focusWindow(windowId: String) {
         _ = runAerospaceCommand(arguments: ["focus", "--window-id", windowId])
+    }
+
+    func canRearrange() -> Bool {
+        true
+    }
+
+    func moveWindow(windowId: String, toSpaceId: String) {
+        _ = runAerospaceCommand(arguments: [
+            "move-node-to-workspace", "--window-id", windowId, toSpaceId,
+        ])
+    }
+
+    /// AeroSpace has no command to swap workspaces, so the two workspaces
+    /// exchange their windows.
+    func swapSpaces(_ firstSpaceId: String, _ secondSpaceId: String) {
+        guard let windows = fetchWindows() else { return }
+        let focusedSpace = fetchFocusedSpace()?.id
+        let focusedWindow = fetchFocusedWindow()
+        let firstWindows = windows.filter { $0.workspace == firstSpaceId }
+        let secondWindows = windows.filter { $0.workspace == secondSpaceId }
+        for window in firstWindows {
+            moveWindow(windowId: String(window.id), toSpaceId: secondSpaceId)
+        }
+        for window in secondWindows {
+            moveWindow(windowId: String(window.id), toSpaceId: firstSpaceId)
+        }
+
+        // Follow the focused workspace's windows, as a real swap would.
+        guard let focusedSpace,
+            focusedSpace == firstSpaceId || focusedSpace == secondSpaceId
+        else { return }
+        if let focusedWindow,
+            (firstWindows + secondWindows).contains(where: { $0.id == focusedWindow.id })
+        {
+            focusWindow(windowId: String(focusedWindow.id))
+        } else {
+            focusSpace(
+                spaceId: focusedSpace == firstSpaceId ? secondSpaceId : firstSpaceId,
+                needWindowFocus: false)
+        }
     }
 
     private func runAerospaceCommand(arguments: [String]) -> Data? {
