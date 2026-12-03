@@ -44,6 +44,16 @@ final class MenuBarContextMenu: NSMenu, NSMenuDelegate {
 
         menu.addItem(.separator())
 
+        let zenItem = NSMenuItem(
+            title: "Zen Mode",
+            action: #selector(toggleZenMode),
+            keyEquivalent: "")
+        zenItem.target = self
+        zenItem.state = ZenMode.shared.isOn ? .on : .off
+        menu.addItem(zenItem)
+
+        menu.addItem(.separator())
+
         let editItem = NSMenuItem(
             title: "Edit Config...",
             action: #selector(openConfig),
@@ -62,6 +72,10 @@ final class MenuBarContextMenu: NSMenu, NSMenuDelegate {
     @objc private func toggleWidget(_ sender: NSMenuItem) {
         guard let widgetId = sender.representedObject as? String else { return }
         ConfigManager.shared.toggleWidget(widgetId)
+    }
+
+    @objc private func toggleZenMode() {
+        ZenMode.shared.toggle()
     }
 
     @objc private func openConfig() {

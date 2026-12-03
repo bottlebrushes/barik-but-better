@@ -59,6 +59,12 @@ final class ConfigManager: ObservableObject {
         }
     }
 
+    /// Reads the config file again (`barik reload`).
+    func reloadConfig() {
+        guard let path = configFilePath else { return }
+        parseConfigFile(at: path)
+    }
+
     private func createDefaultConfig(at path: String) throws {
         let defaultTOML = """
             # If you installed yabai or aerospace without using Homebrew,
