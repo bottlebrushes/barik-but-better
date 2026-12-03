@@ -47,9 +47,7 @@ private struct NowPlayingVerticalPopup: View {
     @ObservedObject private var playingManager = NowPlayingManager.shared
 
     var body: some View {
-        if let song = playingManager.nowPlaying,
-           let duration = song.duration,
-           let position = song.position {
+        if let song = playingManager.nowPlaying {
             VStack(spacing: 15) {
                 RotateAnimatedCachedImage(
                     url: song.albumArtURL,
@@ -80,17 +78,7 @@ private struct NowPlayingVerticalPopup: View {
                 }
                 .onTapGesture { playingManager.openMusicApp() }
 
-                HStack {
-                    Text(timeString(from: position))
-                        .font(.caption)
-                    ProgressView(value: position, total: duration)
-                        .progressViewStyle(LinearProgressViewStyle())
-                        .tint(.white)
-                    Text("-" + timeString(from: duration - position))
-                        .font(.caption)
-                }
-                .foregroundColor(.gray)
-                .monospacedDigit()
+                PlaybackTimeline(song: song)
 
                 HStack(spacing: 40) {
                     Image(systemName: "backward.fill")
@@ -117,9 +105,7 @@ struct NowPlayingHorizontalPopup: View {
     @ObservedObject private var playingManager = NowPlayingManager.shared
 
     var body: some View {
-        if let song = playingManager.nowPlaying,
-           let duration = song.duration,
-           let position = song.position {
+        if let song = playingManager.nowPlaying {
             VStack(spacing: 15) {
                 HStack(spacing: 15) {
                     RotateAnimatedCachedImage(
@@ -153,17 +139,7 @@ struct NowPlayingHorizontalPopup: View {
                     .onTapGesture { playingManager.openMusicApp() }
                 }
 
-                HStack {
-                    Text(timeString(from: position))
-                        .font(.caption)
-                    ProgressView(value: position, total: duration)
-                        .progressViewStyle(LinearProgressViewStyle())
-                        .tint(.white)
-                    Text("-" + timeString(from: duration - position))
-                        .font(.caption)
-                }
-                .foregroundColor(.gray)
-                .monospacedDigit()
+                PlaybackTimeline(song: song)
 
                 HStack(spacing: 40) {
                     Image(systemName: "backward.fill")
@@ -185,11 +161,92 @@ struct NowPlayingHorizontalPopup: View {
     }
 }
 
-/// Converts a time interval in seconds to a formatted string (minutes:seconds).
+/// The elapsed and remaining time around a progress bar that seeks when clicked or dragged, if the player allows it.
+/// Live streams report no duration, or a duration of 0, and show no timeline.
+private struct PlaybackTimeline: View {
+    let song: NowPlayingSong
+    @ObservedObject private var playingManager = NowPlayingManager.shared
+    /// The position under the pointer while dragging, shown instead of the playing position.
+    @State private var dragPosition: Double?
+
+    var body: some View {
+        if let duration = song.duration, duration > 0 {
+            // The position is estimated from the song's measurement, so only this view redraws while it plays.
+            TimelineView(.animation(minimumInterval: 0.5, paused: song.state != .playing)) { context in
+                if let playingPosition = song.position(at: context.date) {
+                    let position = dragPosition ?? playingPosition
+                    HStack {
+                        Text(timeString(from: position))
+                            .font(.caption)
+                        SeekBar(
+                            position: position,
+                            duration: duration,
+                            canSeek: song.canSeek,
+                            dragPosition: $dragPosition,
+                            onSeek: { playingManager.seek(to: $0) }
+                        )
+                        Text("-" + timeString(from: duration - position))
+                            .font(.caption)
+                    }
+                    .foregroundColor(.gray)
+                    .monospacedDigit()
+                }
+            }
+        }
+    }
+}
+
+/// A linear progress bar that seeks to the clicked or dragged position.
+private struct SeekBar: View {
+    let position: Double
+    let duration: Double
+    let canSeek: Bool
+    @Binding var dragPosition: Double?
+    let onSeek: (Double) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.gray.opacity(0.4))
+                Capsule()
+                    .fill(Color.white)
+                    .frame(width: width * min(max(position / duration, 0), 1))
+            }
+            .frame(height: 4)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        dragPosition = seekPosition(at: value.location.x, width: width)
+                    }
+                    .onEnded { value in
+                        onSeek(seekPosition(at: value.location.x, width: width))
+                        dragPosition = nil
+                    },
+                isEnabled: canSeek
+            )
+        }
+        .frame(height: 12)
+    }
+
+    private func seekPosition(at x: CGFloat, width: CGFloat) -> Double {
+        guard width > 0 else { return 0 }
+        return Double(min(max(x / width, 0), 1)) * duration
+    }
+}
+
+/// Converts a time interval in seconds to a formatted string (minutes:seconds, or hours:minutes:seconds from an hour).
 private func timeString(from seconds: Double) -> String {
-    let intSeconds = Int(seconds)
-    let minutes = intSeconds / 60
+    let intSeconds = Int(max(seconds, 0))
+    let hours = intSeconds / 3600
+    let minutes = intSeconds / 60 % 60
     let remainingSeconds = intSeconds % 60
+    if hours > 0 {
+        return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
+    }
     return String(format: "%d:%02d", minutes, remainingSeconds)
 }
 
