@@ -18,23 +18,40 @@ class SpacesViewModel: ObservableObject {
     /// reports it.
     private var isHoldingUpdates = false
     private var holdGeneration = 0
+    /// Looks for a window manager again while none is running, e.g. when Barik
+    /// starts before yabai at login or while yabai is restarting.
+    private var providerSearchTimer: Timer?
 
     init() {
-        let runningApps = NSWorkspace.shared.runningApplications.compactMap {
-            $0.localizedName?.lowercased()
-        }
-        if runningApps.contains("yabai") {
-            provider = AnySpacesProvider(YabaiSpacesProvider())
-        } else if runningApps.contains("aerospace") {
-            provider = AnySpacesProvider(AerospaceSpacesProvider())
-        } else {
-            provider = nil
+        provider = Self.runningProvider()
+        if provider == nil {
+            providerSearchTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) {
+                [weak self] timer in
+                guard let self, let provider = Self.runningProvider() else { return }
+                timer.invalidate()
+                self.providerSearchTimer = nil
+                self.provider = provider
+                self.startMonitoring()
+            }
         }
         startMonitoring()
     }
 
     deinit {
+        providerSearchTimer?.invalidate()
         stopMonitoring()
+    }
+
+    private static func runningProvider() -> AnySpacesProvider? {
+        let runningApps = NSWorkspace.shared.runningApplications.compactMap {
+            $0.localizedName?.lowercased()
+        }
+        if runningApps.contains("yabai") {
+            return AnySpacesProvider(YabaiSpacesProvider())
+        } else if runningApps.contains("aerospace") {
+            return AnySpacesProvider(AerospaceSpacesProvider())
+        }
+        return nil
     }
 
     private func startMonitoring() {
