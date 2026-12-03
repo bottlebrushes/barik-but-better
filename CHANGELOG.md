@@ -13,6 +13,7 @@
 - Calendar refreshes on calendar changes instead of polling and skips canceled and declined events
 - External commands (yabai, AeroSpace) time out instead of freezing the bar; Escape closes popups
 - Launch at Login in the right-click menu
+- Barik no longer shows in the Dock or the app switcher, and its icon is an Icon Composer icon that macOS 26+ no longer shrinks onto a gray tile
 
 ## 0.5.1
 
