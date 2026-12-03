@@ -145,14 +145,18 @@ final class AppUpdater: ObservableObject {
                 try fileManager.createDirectory(
                     at: tempDir, withIntermediateDirectories: true,
                     attributes: nil)
-                let unzipProcess = Process()
-                unzipProcess.executableURL = URL(
-                    fileURLWithPath: "/usr/bin/unzip")
-                unzipProcess.arguments = [
-                    "-o", localURL.path, "-d", tempDir.path,
-                ]
-                try unzipProcess.run()
-                unzipProcess.waitUntilExit()
+                // A failed unzip prints why; a partial archive must not be installed.
+                guard
+                    SubprocessRunner.output(
+                        "/usr/bin/unzip",
+                        arguments: ["-o", localURL.path, "-d", tempDir.path],
+                        timeout: 120) != nil
+                else {
+                    DispatchQueue.main.async {
+                        completion(nil)
+                    }
+                    return
+                }
 
                 let newAppURL = tempDir.appendingPathComponent("Barik.app")
                 if fileManager.fileExists(atPath: newAppURL.path) {
@@ -226,9 +230,8 @@ final class AppUpdater: ObservableObject {
             try fileManager.setAttributes(
                 [.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
 
-            let process = Process()
-            process.executableURL = scriptURL
-            try process.run()
+            // The script replaces Barik after it quits, so it is not waited for.
+            try SubprocessRunner.launchDetached(scriptURL)
         } catch {
             print("Error installing update: \(error)")
         }
