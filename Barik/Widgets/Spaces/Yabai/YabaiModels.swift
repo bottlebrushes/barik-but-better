@@ -10,6 +10,8 @@ struct YabaiWindow: WindowModel {
     let isHidden: Bool
     let isFloating: Bool
     let isSticky: Bool
+    let isVisible: Bool
+    let isMinimized: Bool
     let spaceId: Int
 
     enum CodingKeys: String, CodingKey {
@@ -22,6 +24,8 @@ struct YabaiWindow: WindowModel {
         case isHidden = "is-hidden"
         case isFloating = "is-floating"
         case isSticky = "is-sticky"
+        case isVisible = "is-visible"
+        case isMinimized = "is-minimized"
     }
 
     init(from decoder: Decoder) throws {
@@ -38,6 +42,8 @@ struct YabaiWindow: WindowModel {
         isHidden = try container.decode(Bool.self, forKey: .isHidden)
         isFloating = try container.decode(Bool.self, forKey: .isFloating)
         isSticky = try container.decode(Bool.self, forKey: .isSticky)
+        isVisible = try container.decode(Bool.self, forKey: .isVisible)
+        isMinimized = try container.decode(Bool.self, forKey: .isMinimized)
         if let name = appName {
             appIcon = IconCache.shared.icon(for: name)
         }
@@ -48,10 +54,12 @@ struct YabaiSpace: SpaceModel {
     typealias WindowType = YabaiWindow
     let id: Int
     var isFocused: Bool
+    let isVisible: Bool
     var windows: [YabaiWindow] = []
 
     enum CodingKeys: String, CodingKey {
         case id = "index"
         case isFocused = "has-focus"
+        case isVisible = "is-visible"
     }
 }
