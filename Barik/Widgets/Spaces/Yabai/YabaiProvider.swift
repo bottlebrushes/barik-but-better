@@ -1,5 +1,5 @@
+import AppKit
 import Combine
-import Foundation
 
 class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedSpacesProvider,
     RearrangeableSpacesProvider
@@ -14,155 +14,154 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
         spacesSubject.eraseToAnyPublisher()
     }
 
-    private var socketFileDescriptor: Int32 = -1
-    private var socketPath = "/tmp/barik-yabai.sock"
+    /// yabai events that can change what the bar shows. Moving a window to
+    /// another space has no event of its own; the focus change, the re-tile
+    /// (`window_resized` when the remaining window keeps its origin) or the
+    /// Mission Control exit that comes with it triggers the refresh.
+    private static let signalEvents = [
+        "space_changed", "space_created", "space_destroyed", "display_changed",
+        "window_created", "window_destroyed", "window_focused", "window_moved",
+        "window_resized", "window_minimized", "window_deminimized",
+        "application_front_switched", "application_hidden", "application_visible",
+        "application_terminated", "mission_control_exit", "system_woke",
+    ]
+
+    private let socketPath = "/tmp/barik-yabai.sock"
     private var isObserving = false
-    private var socketQueue = DispatchQueue(label: "com.barik.yabai.socket", qos: .userInitiated)
-    private var refreshQueue = DispatchQueue(label: "com.barik.yabai.refresh", qos: .userInitiated)
-    /// Pending trailing refresh; only touched on `socketQueue`.
+    private let socketQueue = DispatchQueue(label: "com.barik.yabai.socket", qos: .userInitiated)
+    private let refreshQueue = DispatchQueue(label: "com.barik.yabai.refresh", qos: .userInitiated)
+    /// The listening socket and the file it is bound to; only touched on `socketQueue`.
+    private var listenerFd: Int32 = -1
+    private var listenerFile: (device: dev_t, inode: ino_t)?
+    /// The yabai process holding Barik's signals; only touched on `socketQueue`.
+    private var signalledYabaiPid: pid_t = 0
+    /// Only touched on `refreshQueue`.
+    private var isRefreshQueued = false
     private var followUpRefresh: DispatchWorkItem?
 
     func startObserving() {
         guard !isObserving else { return }
         isObserving = true
-
-        // Send initial state asynchronously to avoid blocking main thread
-        refreshQueue.async { [weak self] in
-            guard let self = self else { return }
-            if let spaces = self.getSpacesWithWindows() {
-                let anySpaces = spaces.map { AnySpace($0) }
-                DispatchQueue.main.async {
-                    self.spacesSubject.send(.initialState(anySpaces))
-                }
-            }
-        }
-
-        // Start socket listener
-        socketQueue.async { [weak self] in
-            self?.startSocketListener()
-        }
+        refreshSpaces()
+        socketQueue.async { [weak self] in self?.runSocketListener() }
     }
 
-    func stopObserving() {
-        isObserving = false
-        if socketFileDescriptor >= 0 {
-            close(socketFileDescriptor)
-            socketFileDescriptor = -1
-        }
-        unlink(socketPath)
-    }
-
-    private func startSocketListener() {
-        // Remove existing socket file
-        unlink(socketPath)
-
-        // Create Unix domain socket (SOCK_STREAM for nc -U compatibility)
-        socketFileDescriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard socketFileDescriptor >= 0 else {
-            print("Failed to create socket")
-            return
-        }
-
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let pathSize = MemoryLayout.size(ofValue: addr.sun_path)
-        socketPath.withCString { ptr in
-            withUnsafeMutablePointer(to: &addr.sun_path) { pathPtr in
-                let pathBytes = UnsafeMutableRawPointer(pathPtr)
-                    .assumingMemoryBound(to: CChar.self)
-                strncpy(pathBytes, ptr, pathSize - 1)
-            }
-        }
-
-        let bindResult = withUnsafePointer(to: &addr) { addrPtr in
-            addrPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPtr in
-                bind(socketFileDescriptor, sockaddrPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
-        }
-
-        guard bindResult >= 0 else {
-            print("Failed to bind socket: \(String(cString: strerror(errno)))")
-            close(socketFileDescriptor)
-            socketFileDescriptor = -1
-            return
-        }
-
-        // Listen for incoming connections
-        guard listen(socketFileDescriptor, 5) >= 0 else {
-            print("Failed to listen on socket: \(String(cString: strerror(errno)))")
-            close(socketFileDescriptor)
-            socketFileDescriptor = -1
-            return
-        }
-
-        // Accept connections and read messages
+    /// Receives yabai's signals for the rest of Barik's life. Before each wait
+    /// it checks that signals can still arrive: another Barik may have taken
+    /// or removed the socket file, and a restarted yabai forgets its signals.
+    private func runSocketListener() {
         var buffer = [CChar](repeating: 0, count: 1024)
-        while isObserving && socketFileDescriptor >= 0 {
-            let clientFd = accept(socketFileDescriptor, nil, nil)
-            if clientFd >= 0 {
-                let bytesRead = recv(clientFd, &buffer, buffer.count - 1, 0)
-                if bytesRead > 0 {
-                    buffer[bytesRead] = 0
-                    let message = String(cString: buffer)
-                    handleSocketMessage(message.trimmingCharacters(in: .whitespacesAndNewlines))
-                }
-                close(clientFd)
+        while true {
+            if socketFileNeedsRebinding() { bindListener() }
+            if signalledYabaiPid == 0 || kill(signalledYabaiPid, 0) != 0 { registerSignals() }
+            guard listenerFd >= 0 else {
+                sleep(5)
+                continue
             }
+
+            var listener = pollfd(fd: listenerFd, events: Int16(POLLIN), revents: 0)
+            guard poll(&listener, 1, 5_000) > 0 else { continue }
+            let client = accept(listenerFd, nil, nil)
+            guard client >= 0 else { continue }
+            let count = recv(client, &buffer, buffer.count - 1, 0)
+            close(client)
+            guard count > 0 else { continue }
+            buffer[count] = 0
+            handleSocketMessage(
+                String(cString: buffer).trimmingCharacters(in: .whitespacesAndNewlines))
         }
+    }
+
+    /// Whether the socket file is missing or no longer this listener's. A file
+    /// another live listener answers on is left alone.
+    private func socketFileNeedsRebinding() -> Bool {
+        guard let listenerFile else { return true }
+        var file = stat()
+        if stat(socketPath, &file) == 0, file.st_dev == listenerFile.device,
+            file.st_ino == listenerFile.inode
+        {
+            return false
+        }
+        return !isListening(on: socketPath)
+    }
+
+    private func bindListener() {
+        if listenerFd >= 0 {
+            close(listenerFd)
+            listenerFd = -1
+            listenerFile = nil
+        }
+        unlink(socketPath)
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return }
+        var file = stat()
+        guard withUnixAddress(socketPath, { bind(fd, $0, $1) }) == 0,
+            listen(fd, SOMAXCONN) == 0,
+            stat(socketPath, &file) == 0
+        else {
+            print("Failed to listen on \(socketPath): \(String(cString: strerror(errno)))")
+            close(fd)
+            return
+        }
+        listenerFd = fd
+        listenerFile = (file.st_dev, file.st_ino)
+    }
+
+    /// Tells yabai to report its events to the socket. Labelled signals
+    /// replace earlier ones with the same label, so registering again after a
+    /// yabai restart, or next to the same lines in a yabairc, adds no duplicates.
+    private func registerSignals() {
+        signalledYabaiPid = 0
+        guard
+            let yabai = NSWorkspace.shared.runningApplications.first(where: {
+                $0.localizedName?.lowercased() == "yabai"
+            })
+        else { return }
+        for event in Self.signalEvents {
+            let message = event == "space_changed" ? "\(event):$YABAI_SPACE_INDEX" : event
+            let action = "echo \"\(message)\" | nc -U \(socketPath) >/dev/null 2>&1"
+            let added = runYabaiCommand(arguments: [
+                "-m", "signal", "--add", "label=barik_\(event)", "event=\(event)",
+                "action=\(action)",
+            ])
+            // yabai may not be accepting commands yet; try again on the next pass.
+            guard added != nil else { return }
+        }
+        signalledYabaiPid = yabai.processIdentifier
+        refreshSpaces()
     }
 
     private func handleSocketMessage(_ message: String) {
-        // Parse message format: "event_type:data" or just "event_type"
+        // Show a space switch at once; the refresh fills in its windows, whose
+        // visibility yabai only reports while a space is visible.
         let parts = message.split(separator: ":", maxSplits: 1)
-        let eventType = String(parts[0])
-        let data = parts.count > 1 ? String(parts[1]) : nil
-
-        switch eventType {
-        case "space_changed":
-            if let spaceId = data {
-                spacesSubject.send(.focusChanged(spaceId))
-            }
-            // Window visibility is only known for visible spaces (see
-            // getSpacesWithWindows), so refresh the windows of the space that
-            // just became visible.
-            refreshSpaces()
-
-        case "window_focused", "window_created", "window_destroyed", "window_moved":
-            // For window events, refresh via serial queue to avoid concurrent getSpacesWithWindows calls
-            refreshSpaces()
-
-        case "space_created":
-            if let spaceId = data {
-                spacesSubject.send(.spaceCreated(spaceId))
-            } else {
-                refreshSpaces()
-            }
-
-        case "space_destroyed":
-            if let spaceId = data {
-                spacesSubject.send(.spaceDestroyed(spaceId))
-            } else {
-                refreshSpaces()
-            }
-
-        default:
-            // Unknown event, refresh all
-            refreshSpaces()
+        if parts.count == 2, parts[0] == "space_changed" {
+            let index = String(parts[1])
+            DispatchQueue.main.async { self.spacesSubject.send(.focusChanged(index)) }
         }
+        refreshSpaces()
     }
 
-    /// Called on `socketQueue` for every yabai event.
+    /// Refreshes now, folding in events that arrive while a refresh is already
+    /// queued, and once more after a burst of events settles. Apps that hide a
+    /// window instead of closing it (Bitwarden, Electron apps) send no event
+    /// for the hide, and the focus change they cause arrives while the window
+    /// still reports visible. Rearranging also sends no event of its own.
     private func refreshSpaces() {
-        refreshQueue.async { [weak self] in self?.publishSpaces() }
-
-        // Apps that hide a window instead of closing it (Bitwarden, Electron
-        // apps) send no event for the hide; the focus change they cause
-        // arrives while the window still reports visible. Refresh once more
-        // after the burst of events settles.
-        followUpRefresh?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.publishSpaces() }
-        followUpRefresh = work
-        refreshQueue.asyncAfter(deadline: .now() + 0.5, execute: work)
+        refreshQueue.async { [weak self] in
+            guard let self else { return }
+            if !self.isRefreshQueued {
+                self.isRefreshQueued = true
+                self.refreshQueue.async {
+                    self.isRefreshQueued = false
+                    self.publishSpaces()
+                }
+            }
+            self.followUpRefresh?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.publishSpaces() }
+            self.followUpRefresh = work
+            self.refreshQueue.asyncAfter(deadline: .now() + 0.5, execute: work)
+        }
     }
 
     private func publishSpaces() {
@@ -287,28 +286,7 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
     /// successful connect is the same check yabai itself relies on.
     private func isScriptingAdditionLoaded() -> Bool {
         let user = ProcessInfo.processInfo.environment["USER"] ?? NSUserName()
-        let path = "/tmp/yabai-sa_\(user).socket"
-
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
-
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let pathSize = MemoryLayout.size(ofValue: addr.sun_path)
-        path.withCString { ptr in
-            withUnsafeMutablePointer(to: &addr.sun_path) { pathPtr in
-                let pathBytes = UnsafeMutableRawPointer(pathPtr)
-                    .assumingMemoryBound(to: CChar.self)
-                strncpy(pathBytes, ptr, pathSize - 1)
-            }
-        }
-        let result = withUnsafePointer(to: &addr) { addrPtr in
-            addrPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPtr in
-                connect(fd, sockaddrPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
-        }
-        return result == 0
+        return isListening(on: "/tmp/yabai-sa_\(user).socket")
     }
 
     func canRearrange() -> Bool {
@@ -317,7 +295,7 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
 
     func moveWindow(windowId: String, toSpaceId: String) {
         _ = runYabaiCommand(arguments: ["-m", "window", windowId, "--space", toSpaceId])
-        refreshAfterRearranging()
+        refreshSpaces()
     }
 
     /// `space --swap` reorders spaces through the scripting addition. Without
@@ -329,16 +307,7 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
         } else if movesWindowsWithoutScriptingAddition {
             exchangeWindows(firstSpaceId, secondSpaceId)
         }
-        refreshAfterRearranging()
-    }
-
-    /// Rearranging may send no yabai event, and windows move asynchronously:
-    /// refresh now and once more after the move settles.
-    private func refreshAfterRearranging() {
-        refreshQueue.async { [weak self] in self?.publishSpaces() }
-        refreshQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.publishSpaces()
-        }
+        refreshSpaces()
     }
 
     private func exchangeWindows(_ firstSpaceId: String, _ secondSpaceId: String) {
@@ -369,4 +338,33 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
             _ = runYabaiCommand(arguments: ["-m", "space", "--focus", destination])
         }
     }
+}
+
+/// Calls `body` with `path` as the address that Unix socket calls take.
+private func withUnixAddress<T>(
+    _ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> T
+) -> T {
+    var addr = sockaddr_un()
+    addr.sun_family = sa_family_t(AF_UNIX)
+    let pathSize = MemoryLayout.size(ofValue: addr.sun_path)
+    path.withCString { ptr in
+        withUnsafeMutablePointer(to: &addr.sun_path) { pathPtr in
+            let pathBytes = UnsafeMutableRawPointer(pathPtr)
+                .assumingMemoryBound(to: CChar.self)
+            strncpy(pathBytes, ptr, pathSize - 1)
+        }
+    }
+    return withUnsafePointer(to: &addr) { addrPtr in
+        addrPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            body($0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        }
+    }
+}
+
+/// Whether a process accepts connections on the Unix socket at `path`.
+private func isListening(on path: String) -> Bool {
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    return withUnixAddress(path) { connect(fd, $0, $1) } == 0
 }

@@ -25,16 +25,14 @@ protocol SpacesProvider {
 enum SpaceEvent {
     case initialState([AnySpace])
     case focusChanged(String)
-    case windowsUpdated(String, [AnyWindow])
-    case spaceCreated(String)
-    case spaceDestroyed(String)
 }
 
+/// A provider that reports changes itself. It observes for the rest of the
+/// app's life once started.
 protocol EventBasedSpacesProvider {
     var spacesPublisher: AnyPublisher<SpaceEvent, Never> { get }
 
     func startObserving()
-    func stopObserving()
 }
 
 protocol SwitchableSpacesProvider: SpacesProvider {
@@ -123,7 +121,6 @@ class AnySpacesProvider {
 
     private let _isEventBased: Bool
     private let _startObserving: (() -> Void)?
-    private let _stopObserving: (() -> Void)?
     private let _spacesPublisher: AnyPublisher<SpaceEvent, Never>?
 
     var isEventBased: Bool { _isEventBased }
@@ -164,12 +161,10 @@ class AnySpacesProvider {
         if let eventBased = provider as? any EventBasedSpacesProvider {
             _isEventBased = true
             _startObserving = eventBased.startObserving
-            _stopObserving = eventBased.stopObserving
             _spacesPublisher = eventBased.spacesPublisher
         } else {
             _isEventBased = false
             _startObserving = nil
-            _stopObserving = nil
             _spacesPublisher = nil
         }
     }
@@ -200,9 +195,5 @@ class AnySpacesProvider {
 
     func startObserving() {
         _startObserving?()
-    }
-
-    func stopObserving() {
-        _stopObserving?()
     }
 }
