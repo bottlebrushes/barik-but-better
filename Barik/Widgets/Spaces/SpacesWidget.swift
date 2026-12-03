@@ -7,7 +7,7 @@ private struct ExpandedGroupedApp: Equatable {
 
 struct SpacesWidget: View {
     @EnvironmentObject var configProvider: ConfigProvider
-    @StateObject var viewModel = SpacesViewModel()
+    @ObservedObject var viewModel = SpacesViewModel.shared
     @StateObject private var dragModel = SpacesDragModel()
     @State private var expandedGroupedApp: ExpandedGroupedApp?
 

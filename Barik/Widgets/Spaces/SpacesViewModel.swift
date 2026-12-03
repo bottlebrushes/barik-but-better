@@ -2,14 +2,18 @@ import AppKit
 import Combine
 import Foundation
 
-class SpacesViewModel: ObservableObject {
+/// Shared by every spaces widget: the bar rebuilds its widgets when the widget
+/// list changes, and each one starting its own provider would compete for
+/// yabai's event socket.
+final class SpacesViewModel: ObservableObject {
+    static let shared = SpacesViewModel()
+
     @Published var spaces: [AnySpace] = []
     /// Whether window icons and spaces can be dragged onto other spaces.
     @Published private(set) var canRearrange = false
     private var provider: AnySpacesProvider?
     private var cancellables: Set<AnyCancellable> = []
     private var spacesById: [String: AnySpace] = [:]
-    private var workspaceObservers: [NSObjectProtocol] = []
     /// Runs rearranging commands and capability checks in order.
     private let rearrangeQueue = DispatchQueue(
         label: "com.barik.spaces.rearrange", qos: .userInitiated)
@@ -18,28 +22,20 @@ class SpacesViewModel: ObservableObject {
     /// reports it.
     private var isHoldingUpdates = false
     private var holdGeneration = 0
-    /// Looks for a window manager again while none is running, e.g. when Barik
-    /// starts before yabai at login or while yabai is restarting.
-    private var providerSearchTimer: Timer?
 
-    init() {
+    private init() {
         provider = Self.runningProvider()
         if provider == nil {
-            providerSearchTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) {
-                [weak self] timer in
+            // Look again while no window manager runs, e.g. when Barik starts
+            // before yabai at login or while yabai is restarting.
+            Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
                 guard let self, let provider = Self.runningProvider() else { return }
                 timer.invalidate()
-                self.providerSearchTimer = nil
                 self.provider = provider
                 self.startMonitoring()
             }
         }
         startMonitoring()
-    }
-
-    deinit {
-        providerSearchTimer?.invalidate()
-        stopMonitoring()
     }
 
     private static func runningProvider() -> AnySpacesProvider? {
@@ -64,59 +60,19 @@ class SpacesViewModel: ObservableObject {
         }
     }
 
-    private func stopMonitoring() {
-        if let provider = provider {
-            if provider.isEventBased {
-                stopMonitoringEventBasedProvider()
-            } else {
-                stopMonitoringWorkspaceNotifications()
-            }
-        }
-    }
-
     private func startMonitoringWithWorkspaceNotifications() {
         let notificationCenter = NSWorkspace.shared.notificationCenter
-
-        // Observe space changes
-        let spaceObserver = notificationCenter.addObserver(
-            forName: NSWorkspace.activeSpaceDidChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.loadSpaces()
+        for name in [
+            NSWorkspace.activeSpaceDidChangeNotification,
+            NSWorkspace.didActivateApplicationNotification,
+            NSWorkspace.didDeactivateApplicationNotification,
+        ] {
+            _ = notificationCenter.addObserver(forName: name, object: nil, queue: .main) {
+                [weak self] _ in
+                self?.loadSpaces()
+            }
         }
-        workspaceObservers.append(spaceObserver)
-
-        // Observe application activation (may indicate space/window changes)
-        let activateObserver = notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.loadSpaces()
-        }
-        workspaceObservers.append(activateObserver)
-
-        // Observe application deactivation
-        let deactivateObserver = notificationCenter.addObserver(
-            forName: NSWorkspace.didDeactivateApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.loadSpaces()
-        }
-        workspaceObservers.append(deactivateObserver)
-
-        // Load initial state
         loadSpaces()
-    }
-
-    private func stopMonitoringWorkspaceNotifications() {
-        let notificationCenter = NSWorkspace.shared.notificationCenter
-        for observer in workspaceObservers {
-            notificationCenter.removeObserver(observer)
-        }
-        workspaceObservers.removeAll()
     }
 
     private func startMonitoringEventBasedProvider() {
@@ -128,11 +84,6 @@ class SpacesViewModel: ObservableObject {
             }
             .store(in: &cancellables)
         provider.startObserving()
-    }
-
-    private func stopMonitoringEventBasedProvider() {
-        provider?.stopObserving()
-        cancellables.removeAll()
     }
 
     private func handleSpaceEvent(_ event: SpaceEvent) {
@@ -148,17 +99,6 @@ class SpacesViewModel: ObservableObject {
                     spacesById[id]?.isFocused = newFocused
                 }
             }
-            updatePublishedSpaces()
-        case .windowsUpdated(let spaceId, let windows):
-            if spacesById[spaceId] != nil {
-                spacesById[spaceId]?.windows = windows
-            }
-            updatePublishedSpaces()
-        case .spaceCreated(let spaceId):
-            spacesById[spaceId] = AnySpace(id: spaceId, isFocused: false, windows: [])
-            updatePublishedSpaces()
-        case .spaceDestroyed(let spaceId):
-            spacesById.removeValue(forKey: spaceId)
             updatePublishedSpaces()
         }
     }

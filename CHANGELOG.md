@@ -4,6 +4,7 @@
 
 - Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; pointing at a notification banner brings it above the bar so its close button works
 - Spaces: windows hidden instead of closed no longer stay in the bar; drag a window icon onto another space to move it, or a space onto another to swap them; `space.show-empty`
+- Spaces (yabai): the bar keeps following focus changes and windows moving between spaces after the widget list changes; Barik registers its own yabai signals, so no yabairc lines are needed
 - Notch-aware layout: `notch` item, and widgets that don't fit move into a `+N` pill
 - Now Playing shows any player (including browsers) when `media-control` is installed, with seeking from the popup
 - Script widgets (`script.<name>`), `scripts/barik` CLI, and Zen Mode
