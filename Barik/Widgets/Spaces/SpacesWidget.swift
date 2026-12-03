@@ -221,7 +221,17 @@ private struct WindowView: View {
         windowConfig["title"]?.dictionaryValue ?? [:]
     }
 
+    @Environment(\.barNotch) private var barNotch
+    @ObservedObject var configManager = ConfigManager.shared
+
     var showTitle: Bool { windowConfig["show-title"]?.boolValue ?? true }
+    /// Defaults to off when the bar reserves room for the notch with a
+    /// `notch` item, so the left side keeps the room it has.
+    var showTitleOnNotch: Bool {
+        windowConfig["show-title-on-notch"]?.boolValue
+            ?? !configManager.config.rootToml.widgets.displayed.contains { $0.id == "notch" }
+    }
+    var effectiveShowTitle: Bool { showTitle && (barNotch == nil || showTitleOnNotch) }
     var maxLength: Int { titleConfig["max-length"]?.intValue ?? 50 }
     var alwaysDisplayAppTitleFor: [String] { titleConfig["always-display-app-name-for"]?.arrayValue?.filter({ $0.stringValue != nil }).map { $0.stringValue! } ?? [] }
 
@@ -255,7 +265,7 @@ private struct WindowView: View {
                 }
             }
             .opacity(spaceIsFocused && !window.isFocused ? 0.5 : 1)
-            if window.isFocused, !title.isEmpty, showTitle {
+            if window.isFocused, !title.isEmpty, effectiveShowTitle {
                 HStack {
                     Text(
                         title.count > titleMaxLength
@@ -270,7 +280,7 @@ private struct WindowView: View {
             }
         }
         .padding(.all, 2)
-        .background(isHovered || (!showTitle && window.isFocused) ? .selected : .clear)
+        .background(isHovered || (!effectiveShowTitle && window.isFocused) ? .selected : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .animation(.smooth, value: isHovered)
         .frame(height: 30)
