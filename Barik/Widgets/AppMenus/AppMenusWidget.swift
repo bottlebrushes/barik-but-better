@@ -29,6 +29,13 @@ struct AppMenusWidget: View {
     @ObservedObject private var permission = AccessibilityPermission.shared
     @State private var isHovered = false
     @State private var isExpanded = false
+    /// The widget's left edge on screen, to line the Apple logo up with the
+    /// system menu bar's.
+    @State private var widgetMinX: CGFloat = 0
+
+    /// Where the system menu bar draws the Apple menu: 34 pt wide from x 10.
+    private static let systemAppleMenuX: CGFloat = 10
+    private static let systemAppleMenuWidth: CGFloat = 34
 
     private static let overflowID = "overflow"
 
@@ -52,59 +59,34 @@ struct AppMenusWidget: View {
         }
     }
 
+    private var showsAppleLogo: Bool { showAppleMenu && manager.appleMenu != nil }
+
+    private var collapsed: Bool { visibility != .always && !showsMenus }
+
+    /// Under `hover`, the Apple logo alone stands in for the app's name and
+    /// menus until the pointer reaches it.
+    private var showsApplicationPart: Bool {
+        !(collapsed && visibility == .hover && showsAppleLogo)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             if !permission.isTrusted {
                 permissionPrompt
+                    .experimentalConfiguration(horizontalPadding: 5, cornerRadius: 15)
             } else {
-                if showAppleMenu, manager.appleMenu != nil {
-                    title(id: "apple") {
-                        Image(systemName: "apple.logo")
-                            .font(.system(size: 14))
-                    }
+                if showsAppleLogo {
+                    appleLogo
                 }
-
-                let collapsed = visibility != .always && !showsMenus
-                if collapsed, visibility == .hover, showAppleMenu, manager.appleMenu != nil {
-                    // The Apple logo alone stands in until the pointer
-                    // reaches it.
-                } else if collapsed,
-                    let icon = NSRunningApplication(processIdentifier: manager.pid)?.icon
-                {
-                    // Collapsed: the front app's icon stands in for its
-                    // name and menus until the pointer reaches it.
-                    title(id: applicationMenu?.id ?? "application", action: openApplicationMenu) {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .frame(width: 18, height: 18)
-                    }
-                } else if let applicationMenu {
-                    title(id: applicationMenu.id, action: openApplicationMenu) {
-                        Text(applicationMenu.title).font(.headline)
-                    }
-                } else if !manager.applicationName.isEmpty {
-                    Text(manager.applicationName)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .padding(.horizontal, 7)
-                }
-
-                if showsMenus {
-                    ForEach(visibleMenus) { menu in
-                        title(id: menu.id) {
-                            Text(menu.title).font(.system(size: 13))
-                        }
-                    }
-                    if !overflowMenus.isEmpty {
-                        title(id: Self.overflowID) {
-                            Image(systemName: "chevron.right.2")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                    }
+                if showsApplicationPart {
+                    HStack(spacing: 0) { applicationPart }
+                        .experimentalConfiguration(horizontalPadding: 5, cornerRadius: 15)
                 }
             }
         }
-        .experimentalConfiguration(horizontalPadding: 5, cornerRadius: 15)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: {
+            widgetMinX = $0
+        }
         .frame(maxHeight: .infinity)
         .background(.black.opacity(0.001))
         .onHover { hovering in
@@ -125,6 +107,53 @@ struct AppMenusWidget: View {
         .onReceive(manager.menuSessionEnded) {
             if visibility == .click {
                 withAnimation(.smooth(duration: 0.15)) { isExpanded = false }
+            }
+        }
+    }
+
+    /// The Apple logo at the size and position the system menu bar draws it,
+    /// without a pill, however far the bar is inset.
+    private var appleLogo: some View {
+        title(id: "apple") {
+            Image(systemName: "apple.logo")
+                .font(.system(size: 18))
+        }
+        .frame(width: Self.systemAppleMenuWidth)
+        .padding(.leading, Self.systemAppleMenuX - widgetMinX)
+    }
+
+    @ViewBuilder
+    private var applicationPart: some View {
+        if collapsed, let icon = NSRunningApplication(processIdentifier: manager.pid)?.icon {
+            // Collapsed: the front app's icon stands in for its name and
+            // menus until the pointer reaches it.
+            title(id: applicationMenu?.id ?? "application", action: openApplicationMenu) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 18, height: 18)
+            }
+        } else if let applicationMenu {
+            title(id: applicationMenu.id, action: openApplicationMenu) {
+                Text(applicationMenu.title).font(.headline)
+            }
+        } else if !manager.applicationName.isEmpty {
+            Text(manager.applicationName)
+                .font(.headline)
+                .lineLimit(1)
+                .padding(.horizontal, 7)
+        }
+
+        if showsMenus {
+            ForEach(visibleMenus) { menu in
+                title(id: menu.id) {
+                    Text(menu.title).font(.system(size: 13))
+                }
+            }
+            if !overflowMenus.isEmpty {
+                title(id: Self.overflowID) {
+                    Image(systemName: "chevron.right.2")
+                        .font(.system(size: 11, weight: .semibold))
+                }
             }
         }
     }
