@@ -8,6 +8,7 @@ struct MenuBarView: View {
     @State private var draggingItem: TomlWidgetItem?
     @State private var notch: BarNotch?
     @State private var overflow = MenuBarOverflow()
+    @ObservedObject private var banners = NotificationBanners.shared
 
     private var displayedFingerprint: String {
         configManager.config.rootToml.widgets.displayed
@@ -86,6 +87,26 @@ struct MenuBarView: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, configManager.config.experimental.foreground.horizontalPadding)
         .background(.black.opacity(0.001))
+        // Notification banners show over the bar: it leaves a hole wherever
+        // one is, dismiss button included.
+        .mask {
+            GeometryReader { geometry in
+                let origin = geometry.frame(in: .global).origin
+                ZStack {
+                    Rectangle()
+                    ForEach(Array(banners.frames.enumerated()), id: \.offset) { _, banner in
+                        let hole = banner.insetBy(
+                            dx: -NotificationBannerYield.reach, dy: -NotificationBannerYield.reach)
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .frame(width: hole.width, height: hole.height)
+                            .position(x: hole.midX - origin.x, y: hole.midY - origin.y)
+                            .blendMode(.destinationOut)
+                    }
+                }
+                .compositingGroup()
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: banners.frames)
         .preferredColorScheme(theme)
         .onAppear {
             widgetItems = configManager.config.rootToml.widgets.displayed
