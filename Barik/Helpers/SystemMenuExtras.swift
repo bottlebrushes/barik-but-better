@@ -44,22 +44,63 @@ enum SystemMenuExtras {
         }
     }
 
-    /// Opens a status item's popover under `anchor` rather than under the
-    /// item in the hidden system menu bar, and keeps the menu bar invisible
-    /// while the popover, or the item's menu, is up. Menus can't be moved:
-    /// they open where the item is, under the invisible menu bar. Call on the
-    /// main thread, before pressing the item.
+    /// Calls `onClick` on the main thread for every mouse button press, in
+    /// Barik or any other application, until stopped.
+    private final class OutsideClickMonitor {
+        private var monitors: [Any] = []
+
+        init(onClick: @escaping () -> Void) {
+            let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { _ in onClick() }) {
+                monitors.append(global)
+            }
+            if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { event in
+                onClick()
+                return event
+            }) {
+                monitors.append(local)
+            }
+        }
+
+        func stop() {
+            monitors.forEach(NSEvent.removeMonitor)
+            monitors = []
+        }
+    }
+
+    /// Opens a status item's popover just below `anchor` (the icon clicked,
+    /// in the bar or the tray) rather than under the item in the hidden system
+    /// menu bar, and keeps the menu bar invisible while the popover, or the
+    /// item's menu, is up. Menus can't be moved: they open where the item is,
+    /// under the invisible menu bar. Call on the main thread, before pressing
+    /// the item.
+    ///
+    /// A popover closes when its own application is clicked away from, and
+    /// that application isn't the active one here, so a click anywhere else
+    /// closes it too.
     static func holdStatusItemPopup(pid: pid_t, under anchor: CGRect) {
         let cloak = SystemMenuBarCloak.shared
         cloak.cover()
-        let top = ConfigManager.shared.config.experimental.foreground.resolveHeight()
+        let barHeight = ConfigManager.shared.config.experimental.foreground.resolveHeight()
+        let top = max(barHeight, anchor.maxY)
         let screen = NSScreen.screens.first?.frame ?? .zero
+        let application = AXUIElementCreateApplication(pid)
+        let dismissal = OutsideClickMonitor {
+            guard let popover = popover(of: application), let frame = frame(of: popover) else {
+                return
+            }
+            let mouse = NSEvent.mouseLocation
+            let pointer = CGPoint(x: mouse.x, y: screen.maxY - mouse.y)
+            if !frame.contains(pointer) {
+                AXUIElementPerformAction(popover, kAXCancelAction as CFString)
+            }
+        }
         DispatchQueue.global(qos: .userInitiated).async {
-            let application = AXUIElementCreateApplication(pid)
             followPanel(
                 under: anchor, top: top, screenWidth: screen.width,
                 find: { popover(of: application) },
                 keepsOpen: { isStatusMenuOpen(of: application) })
+            DispatchQueue.main.async { dismissal.stop() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { cloak.uncover() }
         }
     }
