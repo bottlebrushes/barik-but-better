@@ -21,6 +21,7 @@ final class StatusItemsManager: NSObject, ObservableObject {
     private var started = false
     private var observers: [NSObjectProtocol] = []
     private var trustCancellable: AnyCancellable?
+    private var refreshTimer: Timer?
     private let readQueue = DispatchQueue(label: "Barik.StatusItems.read", qos: .userInitiated)
 
     private override init() {
@@ -64,6 +65,13 @@ final class StatusItemsManager: NSObject, ObservableObject {
             .sink { [weak self] _ in
                 DispatchQueue.main.async { self?.refresh() }
             }
+
+        // Items change their icons and descriptions (the battery's level)
+        // without launching or quitting anything.
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) {
+            [weak self] _ in
+            self?.refresh()
+        }
     }
 
     func refresh(then completion: (() -> Void)? = nil) {
@@ -77,6 +85,7 @@ final class StatusItemsManager: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if self.items != items { self.items = items }
+                StatusItemImages.shared.update(items)
                 completion?()
             }
         }

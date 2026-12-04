@@ -1,6 +1,11 @@
 import AppKit
 import ApplicationServices
 
+/// The window server window behind an accessibility window element.
+@_silgen_name("_AXUIElementGetWindow")
+private func _AXUIElementGetWindow(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>)
+    -> AXError
+
 /// One menu bar status item belonging to another application, or one of the
 /// system's own.
 struct StatusItem: Identifiable, Equatable {
@@ -16,14 +21,17 @@ struct StatusItem: Identifiable, Equatable {
     let pid: pid_t
     /// Whether macOS itself owns the item.
     let isSystem: Bool
-    /// Where the real item sits in the menu bar, for ordering.
-    let position: CGFloat
+    /// Where the real item sits in the menu bar, in screen coordinates: for
+    /// ordering, and for cutting its image out of the menu bar window.
+    let frame: CGRect
+    /// The menu bar window that draws it, from macOS 27.
+    let windowID: CGWindowID?
     /// The element pressed to open the item's menu.
     let element: AXUIElement
 
     static func == (lhs: StatusItem, rhs: StatusItem) -> Bool {
         lhs.id == rhs.id && lhs.name == rhs.name && lhs.detail == rhs.detail
-            && lhs.pid == rhs.pid && lhs.position == rhs.position
+            && lhs.pid == rhs.pid && lhs.frame == rhs.frame && lhs.windowID == rhs.windowID
             && CFEqual(lhs.element, rhs.element)
     }
 }
@@ -41,7 +49,7 @@ enum StatusItemsReader {
 
     static func read() -> [StatusItem] {
         let items = readMenuBarAgent() ?? readApplications()
-        return uniqued(items.sorted { $0.position < $1.position })
+        return uniqued(items.sorted { $0.frame.minX < $1.frame.minX })
     }
 
     // MARK: - macOS 27
@@ -60,6 +68,7 @@ enum StatusItemsReader {
         let windows = AXUIElement.application(agent.processIdentifier)
             .elements(kAXWindowsAttribute)
         var best: [AXUIElement] = []
+        var bestWindow: AXUIElement?
         var bestScore = -1
         for window in windows {
             AXUIElementSetMessagingTimeout(window, AXUIElement.messagingTimeout)
@@ -72,10 +81,14 @@ enum StatusItemsReader {
             }.count
             if score > bestScore {
                 best = groups
+                bestWindow = window
                 bestScore = score
             }
         }
-        guard !best.isEmpty else { return nil }
+        guard let bestWindow, !best.isEmpty else { return nil }
+        var windowNumber: CGWindowID = 0
+        let windowID =
+            _AXUIElementGetWindow(bestWindow, &windowNumber) == .success ? windowNumber : nil
 
         let ownPID = ProcessInfo.processInfo.processIdentifier
         return best.compactMap { group -> StatusItem? in
@@ -88,7 +101,7 @@ enum StatusItemsReader {
                 guard let extra = child.children.first,
                     extra.string(kAXIdentifierAttribute) != overflowIndicator
                 else { return nil }
-                return systemItem(extra, pid: pid, position: frame.minX)
+                return systemItem(extra, pid: pid, frame: frame, windowID: windowID)
             }
 
             let application = NSRunningApplication(processIdentifier: pid)
@@ -98,7 +111,7 @@ enum StatusItemsReader {
                 ? nil : firstLine(child.string(kAXTitleAttribute) ?? child.string(kAXDescriptionAttribute))
             let pressable = role != kAXApplicationRole && child.actionNames.contains(kAXPressAction)
             return applicationItem(
-                application, pid: pid, label: label, position: frame.minX,
+                application, pid: pid, label: label, frame: frame, windowID: windowID,
                 element: pressable ? child : group)
         }
     }
@@ -118,7 +131,7 @@ enum StatusItemsReader {
             for extra in bar.children {
                 guard let frame = extra.frame, frame.width > 0 else { continue }
                 if extra.string(kAXIdentifierAttribute)?.hasPrefix("com.apple.menuextra.") == true {
-                    if let item = systemItem(extra, pid: pid, position: frame.minX) {
+                    if let item = systemItem(extra, pid: pid, frame: frame, windowID: nil) {
                         items.append(item)
                     }
                     continue
@@ -127,7 +140,7 @@ enum StatusItemsReader {
                     extra.string(kAXTitleAttribute) ?? extra.string(kAXDescriptionAttribute))
                 items.append(
                     applicationItem(
-                        application, pid: pid, label: label, position: frame.minX,
+                        application, pid: pid, label: label, frame: frame, windowID: nil,
                         element: extra))
             }
         }
@@ -136,9 +149,9 @@ enum StatusItemsReader {
 
     // MARK: - Items
 
-    private static func systemItem(_ extra: AXUIElement, pid: pid_t, position: CGFloat)
-        -> StatusItem?
-    {
+    private static func systemItem(
+        _ extra: AXUIElement, pid: pid_t, frame: CGRect, windowID: CGWindowID?
+    ) -> StatusItem? {
         guard let identifier = extra.string(kAXIdentifierAttribute), !identifier.isEmpty
         else { return nil }
         let detail = extra.string(kAXDescriptionAttribute) ?? ""
@@ -148,11 +161,12 @@ enum StatusItemsReader {
             ?? identifier.components(separatedBy: ".").last ?? identifier
         return StatusItem(
             id: identifier, name: name, detail: detail, bundleIdentifier: nil, pid: pid,
-            isSystem: true, position: position, element: extra)
+            isSystem: true, frame: frame, windowID: windowID, element: extra)
     }
 
     private static func applicationItem(
-        _ application: NSRunningApplication?, pid: pid_t, label: String?, position: CGFloat,
+        _ application: NSRunningApplication?, pid: pid_t, label: String?, frame: CGRect,
+        windowID: CGWindowID?,
         element: AXUIElement
     ) -> StatusItem {
         let applicationName = application?.localizedName ?? "\(pid)"
@@ -166,7 +180,8 @@ enum StatusItemsReader {
             bundleIdentifier: bundleIdentifier,
             pid: pid,
             isSystem: bundleIdentifier?.hasPrefix("com.apple.") ?? false,
-            position: position,
+            frame: frame,
+            windowID: windowID,
             element: element)
     }
 
@@ -181,7 +196,7 @@ enum StatusItemsReader {
             return StatusItem(
                 id: "\(item.id)#\(count)", name: item.name, detail: item.detail,
                 bundleIdentifier: item.bundleIdentifier, pid: item.pid, isSystem: item.isSystem,
-                position: item.position, element: item.element)
+                frame: item.frame, windowID: item.windowID, element: item.element)
         }
     }
 

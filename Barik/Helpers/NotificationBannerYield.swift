@@ -87,7 +87,10 @@ final class NotificationBannerYield: NSResponder {
     }
 
     /// Notification Center keeps an on-screen window above the desktop only
-    /// while a banner or alert is showing.
+    /// while a banner or alert is showing, or while the center itself is open.
+    /// The open center isn't a banner: yielding to it would drop the bar under
+    /// MenuBarAgent's click shield, and the click that closes the center would
+    /// reveal the system menu bar instead, sliding the bar down and back up.
     private static func bannerIsOnScreen() -> Bool {
         guard
             let notificationCenter = NSRunningApplication.runningApplications(
@@ -98,9 +101,22 @@ final class NotificationBannerYield: NSResponder {
                 as? [[String: Any]]
         else { return false }
         let pid = notificationCenter.processIdentifier
-        return windows.contains { window in
+        let hasWindow = windows.contains { window in
             (window[kCGWindowOwnerPID as String] as? pid_t) == pid
                 && ((window[kCGWindowLayer as String] as? Int) ?? 0) > 0
+        }
+        return hasWindow && !isCenterOpen(pid: pid)
+    }
+
+    /// The open center is a system dialog window; banners are not.
+    private static func isCenterOpen(pid: pid_t) -> Bool {
+        var windows: AnyObject?
+        AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &windows)
+        return (windows as? [AXUIElement] ?? []).contains { window in
+            var subrole: AnyObject?
+            AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole)
+            return subrole as? String == "AXSystemDialog"
         }
     }
 }

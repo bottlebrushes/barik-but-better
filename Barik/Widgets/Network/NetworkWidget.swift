@@ -12,7 +12,8 @@ struct NetworkWidget: View {
     var body: some View {
         HStack(spacing: 15) {
             if viewModel.wifiState != .notSupported {
-                wifiIcon
+                // macOS's own Wi-Fi icon, with all its states, once captured.
+                SystemMenuBarIcon(extra: "wifi") { wifiIcon }
             }
             if viewModel.ethernetState != .notSupported {
                 ethernetIcon
