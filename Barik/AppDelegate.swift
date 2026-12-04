@@ -40,10 +40,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func screenParametersDidChange(_ notification: Notification) {
         setupPanels()
         updateMenuBarPanelLevel()
+        updateMenuBarPanelPosition(animated: false)
     }
 
     @objc private func activeSpaceDidChange(_ notification: Notification) {
         updateMenuBarPanelLevel()
+        updateMenuBarPanelPosition(animated: false)
     }
 
     /// On macOS 27 an auto-hidden menu bar leaves MenuBarAgent's window over
@@ -52,10 +54,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// normal level while the menu bar is revealed so the menu bar stays usable.
     /// Notification banners sit below that shield, so the bar also drops back
     /// while the pointer is on a banner, keeping its dismiss button reachable.
+    /// While the menu bar is revealed the bar also slides down below it.
     private func setupMenuBarRevealMonitor() {
         guard #available(macOS 27.0, *) else { return }
         menuBarRevealMonitor = MenuBarRevealMonitor { [weak self] in
             self?.updateMenuBarPanelLevel()
+            self?.updateMenuBarPanelPosition(animated: true)
         }
         guard menuBarRevealMonitor != nil else { return }
         let bannerYield = NotificationBannerYield { [weak self] in
@@ -70,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil)
         updateMenuBarPanelLevel()
+        updateMenuBarPanelPosition(animated: false)
     }
 
     private func updateMenuBarPanelLevel() {
@@ -86,6 +91,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard panel.level != level else { return }
         panel.level = level
         panel.orderFrontRegardless()
+    }
+
+    /// While the system menu bar is revealed, the bar slides down just far
+    /// enough for its widgets to clear it, and slides back up when the menu
+    /// bar hides.
+    private func updateMenuBarPanelPosition(animated: Bool) {
+        guard let panel = menuBarPanel, let screen = NSScreen.main else { return }
+        var frame = screen.frame
+        if menuBarRevealMonitor?.isMenuBarVisible == true {
+            let notchHeight = screen.safeAreaInsets.top
+            let menuBarHeight = notchHeight > 0 ? notchHeight : NSStatusBar.system.thickness
+            // Widgets are 30 pt tall, centered in the bar.
+            let barHeight = ConfigManager.shared.config.experimental.foreground.resolveHeight()
+            let widgetTop = (barHeight - 30) / 2
+            frame.origin.y -= max(0, menuBarHeight + 4 - widgetTop)
+        }
+        guard panel.frame != frame else { return }
+        guard animated else {
+            panel.setFrame(frame, display: true)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().setFrame(frame, display: true)
+        }
     }
 
     /// Configures and displays the background and menu bar panels.

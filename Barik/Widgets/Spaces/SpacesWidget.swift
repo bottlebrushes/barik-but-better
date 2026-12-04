@@ -5,8 +5,9 @@ private struct ExpandedGroupedApp: Equatable {
     let appName: String
 }
 
-/// How tightly the spaces are drawn. The widget uses the roomiest density
-/// whose row fits the width the bar offers it, e.g. the room left of the notch.
+/// How large the spaces are drawn: the regular metrics times `scale`. The
+/// widget uses the largest scale whose row fits the width the bar offers it,
+/// e.g. the room left of the notch.
 private struct SpacesDensity {
     let spaceSpacing: CGFloat
     let edgePadding: CGFloat
@@ -16,22 +17,27 @@ private struct SpacesDensity {
     let iconSize: CGFloat
     let iconPadding: CGFloat
 
+    init(scale: CGFloat) {
+        spaceSpacing = 8 * scale
+        edgePadding = 10 * scale
+        keyFont = .system(size: 13 * scale, weight: .bold)
+        keyMinWidth = 15 * scale
+        keyGap = 5 * scale
+        iconSize = 21 * scale
+        iconPadding = 2 * scale
+    }
+
     /// The width of one window icon with its hover padding.
     var iconSlot: CGFloat { iconSize + 2 * iconPadding }
 
-    static let regular = SpacesDensity(
-        spaceSpacing: 8, edgePadding: 10, keyFont: .headline, keyMinWidth: 15, keyGap: 5,
-        iconSize: 21, iconPadding: 2)
-    static let compact = SpacesDensity(
-        spaceSpacing: 4, edgePadding: 6, keyFont: .subheadline.weight(.semibold),
-        keyMinWidth: 12, keyGap: 3, iconSize: 17, iconPadding: 2)
-    static let tight = SpacesDensity(
-        spaceSpacing: 2, edgePadding: 4, keyFont: .caption.weight(.semibold), keyMinWidth: 9,
-        keyGap: 2, iconSize: 14, iconPadding: 1)
+    /// Full size down to 60% in 2.5% steps, largest first.
+    static let all = stride(from: 1.0, through: 0.6, by: -0.025).map {
+        SpacesDensity(scale: $0)
+    }
 }
 
 private struct SpacesDensityKey: EnvironmentKey {
-    static let defaultValue = SpacesDensity.regular
+    static let defaultValue = SpacesDensity(scale: 1)
 }
 
 extension EnvironmentValues {
@@ -59,9 +65,9 @@ struct SpacesWidget: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            spacesRow(.regular)
-            spacesRow(.compact)
-            spacesRow(.tight)
+            ForEach(SpacesDensity.all.indices, id: \.self) { index in
+                spacesRow(SpacesDensity.all[index])
+            }
         }
         .coordinateSpace(.named(SpacesDragModel.coordinateSpace))
         // Drawn over the whole row so the icon isn't clipped once it leaves
