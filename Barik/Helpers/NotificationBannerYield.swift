@@ -6,10 +6,10 @@ import AppKit
 /// On macOS 27 banners are drawn in one full-screen Notification Center window
 /// at window level 23, which is also there while the center itself is open.
 /// Each banner is a group with the `AXNotificationCenterBanner` subrole; so is
-/// each notification in the open center, which alone also groups them in
-/// `AXNotificationCenterBannerStack`s, and isn't a banner. The window list
-/// says cheaply whether that window is up; only then are the banners read
-/// through Accessibility.
+/// each notification in the open center, where one arriving at the top sits
+/// under the bar just as a banner does. The window list says cheaply whether
+/// that window is up; only then are they read through Accessibility, and only
+/// near the top of the screen, where the bar is.
 final class NotificationBanners: ObservableObject {
     static let shared = NotificationBanners()
 
@@ -47,33 +47,28 @@ final class NotificationBanners: ObservableObject {
         }
         guard isShowing else { return [] }
         var frames: [CGRect] = []
-        var isCenterOpen = false
-        collectBanners(
-            in: AXUIElementCreateApplication(pid), depth: 0, into: &frames,
-            isCenterOpen: &isCenterOpen)
-        return isCenterOpen ? [] : frames
+        collectBanners(in: AXUIElementCreateApplication(pid), depth: 0, into: &frames)
+        return frames
     }
 
+    /// Below this, nothing reaches the bar: the open center's list and
+    /// widgets further down aren't read.
+    private static let lowestReadY: CGFloat = 120
+
     private static func collectBanners(
-        in element: AXUIElement, depth: Int, into frames: inout [CGRect],
-        isCenterOpen: inout Bool
+        in element: AXUIElement, depth: Int, into frames: inout [CGRect]
     ) {
-        guard depth < 8, !isCenterOpen else { return }
-        switch element.string(kAXSubroleAttribute) {
-        case "AXNotificationCenterBannerStack":
-            isCenterOpen = true
+        guard depth < 10 else { return }
+        let frame = element.frame
+        if let frame, frame.minY > lowestReadY { return }
+        if element.string(kAXSubroleAttribute) == "AXNotificationCenterBanner" {
+            if let frame, frame.width > 0 { frames.append(frame) }
             return
-        case "AXNotificationCenterBanner":
-            if let frame = element.frame, frame.width > 0 { frames.append(frame) }
-            return
-        default:
-            break
         }
         let children =
             depth == 0 ? element.elements(kAXWindowsAttribute) : element.children
         for child in children {
-            collectBanners(
-                in: child, depth: depth + 1, into: &frames, isCenterOpen: &isCenterOpen)
+            collectBanners(in: child, depth: depth + 1, into: &frames)
         }
     }
 }
