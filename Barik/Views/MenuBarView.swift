@@ -87,19 +87,18 @@ struct MenuBarView: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, configManager.config.experimental.foreground.horizontalPadding)
         .background(.black.opacity(0.001))
-        // Notification banners show over the bar: it leaves a hole wherever
-        // one is, dismiss button included.
+        // Notification banners show over the bar: it leaves a hole the shape
+        // of each banner. (Its dismiss button, past the corner, shows once the
+        // pointer reaches the banner and the bar drops below it.)
         .mask {
             GeometryReader { geometry in
                 let origin = geometry.frame(in: .global).origin
                 ZStack {
                     Rectangle()
                     ForEach(Array(banners.frames.enumerated()), id: \.offset) { _, banner in
-                        let hole = banner.insetBy(
-                            dx: -NotificationBannerYield.reach, dy: -NotificationBannerYield.reach)
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .frame(width: hole.width, height: hole.height)
-                            .position(x: hole.midX - origin.x, y: hole.midY - origin.y)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .frame(width: banner.width, height: banner.height)
+                            .position(x: banner.midX - origin.x, y: banner.midY - origin.y)
                             .blendMode(.destinationOut)
                     }
                 }
