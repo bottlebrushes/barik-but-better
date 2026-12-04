@@ -3,6 +3,9 @@ import SwiftUI
 
 struct RootToml: Decodable {
     var theme: String?
+    /// "hidden" keeps macOS's own menu bar invisible while Barik runs, even
+    /// when the pointer reveals it; anything else leaves it as macOS has it.
+    var systemMenuBar: String?
     var yabai: YabaiConfig?
     var aerospace: AerospaceConfig?
     var keybinds: KeybindsConfig?
@@ -11,8 +14,15 @@ struct RootToml: Decodable {
     var script: ScriptRootConfig?
     var widgets: WidgetsSection
 
+    enum CodingKeys: String, CodingKey {
+        case theme
+        case systemMenuBar = "system-menu-bar"
+        case yabai, aerospace, keybinds, experimental, zen, script, widgets
+    }
+
     init() {
         self.theme = nil
+        self.systemMenuBar = nil
         self.yabai = nil
         self.aerospace = nil
         self.keybinds = nil

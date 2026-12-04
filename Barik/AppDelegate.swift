@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -7,6 +8,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var eventMonitor: Any?
     private var menuBarRevealMonitor: MenuBarRevealMonitor?
     private var notificationBannerYield: NotificationBannerYield?
+    private var systemMenuBarSetting: AnyCancellable?
+    /// Whether this holds a cover on the system menu bar for
+    /// `system-menu-bar = "hidden"`.
+    private var hidesSystemMenuBar = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let error = ConfigManager.shared.initError {
@@ -29,12 +34,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupPanels()
         setupContextMenuMonitor()
         setupMenuBarRevealMonitor()
+        followSystemMenuBarSetting()
 
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(screenParametersDidChange(_:)),
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil)
+    }
+
+    /// `system-menu-bar = "hidden"` keeps a cover on the system menu bar for
+    /// as long as the setting is on, so it never shows; the bar then stays in
+    /// place and above it even while the pointer reveals it.
+    private func followSystemMenuBarSetting() {
+        systemMenuBarSetting = ConfigManager.shared.$config
+            .map { $0.rootToml.systemMenuBar == "hidden" }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] hidden in
+                guard let self, hidden != self.hidesSystemMenuBar else { return }
+                self.hidesSystemMenuBar = hidden
+                if hidden {
+                    SystemMenuBarCloak.shared.cover()
+                } else {
+                    SystemMenuBarCloak.shared.uncover()
+                }
+            }
     }
 
     @objc private func screenParametersDidChange(_ notification: Notification) {

@@ -156,9 +156,11 @@ struct AppMenusWidget: View {
     private var appleLogo: some View {
         title(id: "apple") {
             // As an image rather than text, so the glyph's own bounds (not
-            // the text line's) are what gets centered with the other icons.
+            // the text line's) are what gets centered with the other icons,
+            // then raised so its body, not body and leaf, is centered.
             Image(nsImage: Self.appleLogoImage)
                 .renderingMode(.template)
+                .offset(y: -Self.appleLogoBodyDrop)
         }
         .frame(width: Self.systemAppleMenuWidth)
         .padding(.leading, Self.systemAppleMenuX - widgetMinX)
@@ -168,6 +170,37 @@ struct AppMenusWidget: View {
     private static let appleLogoImage: NSImage = {
         let symbol = NSImage(systemSymbolName: "apple.logo", accessibilityDescription: "Apple")!
         return symbol.withSymbolConfiguration(.init(pointSize: 16.4, weight: .regular)) ?? symbol
+    }()
+
+    /// How far the middle of the logo's body sits below the middle of the
+    /// whole glyph: the leaf above the body takes the top of the image.
+    /// Measured from the drawn glyph, below its leaf's gap.
+    private static let appleLogoBodyDrop: CGFloat = {
+        let image = appleLogoImage
+        let scale: CGFloat = 4
+        let width = Int(image.size.width * scale)
+        let height = Int(image.size.height * scale)
+        guard width > 0, height > 0,
+            let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return 0 }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        image.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+
+        // Rows from the top that have ink.
+        let inked = (0..<height).map { y in
+            (0..<width).contains { x in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 }
+        }
+        guard let top = inked.firstIndex(of: true), let bottom = inked.lastIndex(of: true),
+            let gap = inked[top...].firstIndex(of: false), gap < bottom,
+            let bodyTop = inked[gap...].firstIndex(of: true)
+        else { return 0 }
+        let bodyMiddle = CGFloat(bodyTop + bottom + 1) / 2
+        return (bodyMiddle - CGFloat(height) / 2) / scale
     }()
 
     /// From the Apple logo's slot to the application name's pill, so the pill

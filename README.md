@@ -113,6 +113,7 @@ When you launch **barik** for the first time, it will create a `~/.barik-config.
 # aerospace.path = ...
 
 theme = "system" # system, light, dark
+system-menu-bar = "hidden"        # keep macOS's menu bar invisible while Barik runs, even when revealed
 
 [widgets]
 displayed = [ # widgets on menu bar
