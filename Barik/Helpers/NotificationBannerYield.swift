@@ -1,32 +1,101 @@
 import AppKit
 
-/// Lets Notification Center banners take the pointer from Barik's bar.
+/// The notification banners on screen, in screen coordinates from the top
+/// left, so the bar can let them show over it and take the pointer.
 ///
-/// On macOS 27 banners (and the hover state that shows their dismiss button)
-/// are drawn in one Notification Center window at window level 23, below
-/// MenuBarAgent's level-25 click shield. While the menu bar is hidden Barik's
-/// bar sits above that shield, so a banner's top edge, including its dismiss
-/// button, is under the bar: moving the pointer there hovers the bar instead
-/// of the banner, and the button disappears.
-///
-/// When the pointer enters the banner area of the bar while a banner is on
-/// screen, `isYielding` turns on so the owner can drop the bar below the
-/// banner. It turns off once the banner is gone or the pointer leaves the
-/// banner area. Uses only the public window list (owner, layer, bounds),
-/// which needs no permission.
-final class NotificationBannerYield: NSResponder {
+/// On macOS 27 banners are drawn in one full-screen Notification Center window
+/// at window level 23, which is also there while the center itself is open.
+/// Each banner is a group with the `AXNotificationCenterBanner` subrole; so is
+/// each notification in the open center, which alone also groups them in
+/// `AXNotificationCenterBannerStack`s, and isn't a banner. The window list
+/// says cheaply whether that window is up; only then are the banners read
+/// through Accessibility.
+final class NotificationBanners: ObservableObject {
+    static let shared = NotificationBanners()
+
+    @Published private(set) var frames: [CGRect] = []
+
     private static let notificationCenterBundleID = "com.apple.notificationcenterui"
-    /// Banners sit at the top right; this covers their width plus the dismiss
-    /// button that hangs past their left edge.
-    private static let bannerAreaWidth: CGFloat = 400
-    /// How far below the top of the screen the pointer may go while the bar
-    /// yields (banners are about 60 pt tall and start below the bar).
-    private static let bannerAreaHeight: CGFloat = 200
+    private var timer: Timer?
+
+    /// Starts reading the banners a few times a second.
+    func start() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.update()
+        }
+    }
+
+    private func update() {
+        let frames = Self.read()
+        if frames != self.frames { self.frames = frames }
+    }
+
+    private static func read() -> [CGRect] {
+        guard
+            let notificationCenter = NSRunningApplication.runningApplications(
+                withBundleIdentifier: notificationCenterBundleID
+            ).first,
+            let windows = CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]]
+        else { return [] }
+        let pid = notificationCenter.processIdentifier
+        let isShowing = windows.contains { window in
+            (window[kCGWindowOwnerPID as String] as? pid_t) == pid
+                && ((window[kCGWindowLayer as String] as? Int) ?? 0) > 0
+        }
+        guard isShowing else { return [] }
+        var frames: [CGRect] = []
+        var isCenterOpen = false
+        collectBanners(
+            in: AXUIElementCreateApplication(pid), depth: 0, into: &frames,
+            isCenterOpen: &isCenterOpen)
+        return isCenterOpen ? [] : frames
+    }
+
+    private static func collectBanners(
+        in element: AXUIElement, depth: Int, into frames: inout [CGRect],
+        isCenterOpen: inout Bool
+    ) {
+        guard depth < 8, !isCenterOpen else { return }
+        switch element.string(kAXSubroleAttribute) {
+        case "AXNotificationCenterBannerStack":
+            isCenterOpen = true
+            return
+        case "AXNotificationCenterBanner":
+            if let frame = element.frame, frame.width > 0 { frames.append(frame) }
+            return
+        default:
+            break
+        }
+        let children =
+            depth == 0 ? element.elements(kAXWindowsAttribute) : element.children
+        for child in children {
+            collectBanners(
+                in: child, depth: depth + 1, into: &frames, isCenterOpen: &isCenterOpen)
+        }
+    }
+}
+
+/// Lets notification banners take the pointer from Barik's bar.
+///
+/// Banners sit below MenuBarAgent's level-25 click shield, and while the menu
+/// bar is hidden Barik's bar sits above it, so a banner's top edge, including
+/// the dismiss button that hangs past its corner, is under the bar: the bar
+/// would take the pointer, and the button would disappear. While the pointer
+/// is over a banner, `isYielding` turns on so the owner can drop the bar below
+/// it; it turns off once the pointer leaves or the banner goes.
+final class NotificationBannerYield: NSResponder {
+    /// How far past a banner's edges the pointer still counts as on it: its
+    /// dismiss button hangs past the top left corner.
+    static let reach: CGFloat = 14
 
     private let onChange: () -> Void
     private weak var panel: NSPanel?
     private var trackingArea: NSTrackingArea?
     private var releaseTimer: Timer?
+    private let banners = NotificationBanners.shared
 
     private(set) var isYielding = false
 
@@ -34,6 +103,7 @@ final class NotificationBannerYield: NSResponder {
     init(onChange: @escaping () -> Void) {
         self.onChange = onChange
         super.init()
+        banners.start()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -55,16 +125,14 @@ final class NotificationBannerYield: NSResponder {
     override func mouseMoved(with event: NSEvent) { pointerMovedOverBar() }
 
     private func pointerMovedOverBar() {
-        guard !isYielding, pointerInBannerArea(), Self.bannerIsOnScreen() else { return }
+        guard !isYielding, pointerIsOnBanner() else { return }
         setYielding(true)
         // The bar no longer sees the pointer once it is below the banner, so
         // check for the end of the banner (or of the hover) on a timer.
         releaseTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) {
             [weak self] _ in
-            guard let self else { return }
-            if !self.pointerInBannerArea() || !Self.bannerIsOnScreen() {
-                self.setYielding(false)
-            }
+            guard let self, !self.pointerIsOnBanner() else { return }
+            self.setYielding(false)
         }
     }
 
@@ -78,45 +146,12 @@ final class NotificationBannerYield: NSResponder {
         onChange()
     }
 
-    private func pointerInBannerArea() -> Bool {
-        guard let screen = panel?.screen ?? NSScreen.main else { return false }
-        let pointer = NSEvent.mouseLocation
-        let frame = screen.frame
-        return pointer.x >= frame.maxX - Self.bannerAreaWidth
-            && pointer.y >= frame.maxY - Self.bannerAreaHeight
-    }
-
-    /// Notification Center keeps an on-screen window above the desktop only
-    /// while a banner or alert is showing, or while the center itself is open.
-    /// The open center isn't a banner: yielding to it would drop the bar under
-    /// MenuBarAgent's click shield, and the click that closes the center would
-    /// reveal the system menu bar instead, sliding the bar down and back up.
-    private static func bannerIsOnScreen() -> Bool {
-        guard
-            let notificationCenter = NSRunningApplication.runningApplications(
-                withBundleIdentifier: notificationCenterBundleID
-            ).first,
-            let windows = CGWindowListCopyWindowInfo(
-                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]]
-        else { return false }
-        let pid = notificationCenter.processIdentifier
-        let hasWindow = windows.contains { window in
-            (window[kCGWindowOwnerPID as String] as? pid_t) == pid
-                && ((window[kCGWindowLayer as String] as? Int) ?? 0) > 0
-        }
-        return hasWindow && !isCenterOpen(pid: pid)
-    }
-
-    /// The open center is a system dialog window; banners are not.
-    private static func isCenterOpen(pid: pid_t) -> Bool {
-        var windows: AnyObject?
-        AXUIElementCopyAttributeValue(
-            AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &windows)
-        return (windows as? [AXUIElement] ?? []).contains { window in
-            var subrole: AnyObject?
-            AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole)
-            return subrole as? String == "AXSystemDialog"
+    private func pointerIsOnBanner() -> Bool {
+        guard let screen = NSScreen.screens.first else { return false }
+        let mouse = NSEvent.mouseLocation
+        let pointer = CGPoint(x: mouse.x, y: screen.frame.maxY - mouse.y)
+        return banners.frames.contains {
+            $0.insetBy(dx: -Self.reach, dy: -Self.reach).contains(pointer)
         }
     }
 }

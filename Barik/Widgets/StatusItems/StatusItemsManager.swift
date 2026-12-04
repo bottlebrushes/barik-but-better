@@ -92,12 +92,15 @@ final class StatusItemsManager: NSObject, ObservableObject {
     }
 
     /// Presses the real item, which opens its menu or panel just as a click
-    /// in the system menu bar would. An element that has gone stale, because
-    /// its application rebuilt the item, is looked up again once.
+    /// in the system menu bar would, without showing the system menu bar, and
+    /// with a popover moved under `anchor` (in screen coordinates from the top
+    /// left). An element that has gone stale, because its application rebuilt
+    /// the item, is looked up again once.
     ///
     /// Off the main thread and off the read queue: the press does not return
     /// until the owner has handled it, which for a menu can be until it closes.
-    func press(_ item: StatusItem) {
+    func press(_ item: StatusItem, under anchor: CGRect) {
+        SystemMenuExtras.holdStatusItemPopup(pid: item.pid, under: anchor)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard item.element.perform(kAXPressAction) == .invalidUIElement else { return }
             DispatchQueue.main.async {

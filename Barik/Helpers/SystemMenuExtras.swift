@@ -32,36 +32,59 @@ enum SystemMenuExtras {
                 }
                 return
             }
-            followPanel(under: anchor, top: top, screenWidth: screen.width)
+            let controlCenter = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "com.apple.controlcenter"
+            ).first.map { AXUIElementCreateApplication($0.processIdentifier) }
+            followPanel(under: anchor, top: top, screenWidth: screen.width) {
+                controlCenter.flatMap(panelWindow(of:))
+            }
             // The revealed menu bar takes about half a second to hide again
             // once its panel closes; showing it before then would flash it.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { cloak.uncover() }
         }
     }
 
-    /// Moves the panel the press opened so its visible part is centered under
+    /// Opens a status item's popover under `anchor` rather than under the
+    /// item in the hidden system menu bar, and keeps the menu bar invisible
+    /// while the popover, or the item's menu, is up. Menus can't be moved:
+    /// they open where the item is, under the invisible menu bar. Call on the
+    /// main thread, before pressing the item.
+    static func holdStatusItemPopup(pid: pid_t, under anchor: CGRect) {
+        let cloak = SystemMenuBarCloak.shared
+        cloak.cover()
+        let top = ConfigManager.shared.config.experimental.foreground.resolveHeight()
+        let screen = NSScreen.screens.first?.frame ?? .zero
+        DispatchQueue.global(qos: .userInitiated).async {
+            let application = AXUIElementCreateApplication(pid)
+            followPanel(
+                under: anchor, top: top, screenWidth: screen.width,
+                find: { popover(of: application) },
+                keepsOpen: { isStatusMenuOpen(of: application) })
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { cloak.uncover() }
+        }
+    }
+
+    /// Moves the panel `find` returns so its visible part is centered under
     /// `anchor` and starts a little below `top`, kept on screen, and holds it
-    /// there until it closes. Returns once the panel has closed, or after 2 s
-    /// without one opening. Blocks; call off the main thread.
+    /// there until it closes. Returns once the panel has closed and
+    /// `keepsOpen` is false, or after 2 s without either. Blocks; call off the
+    /// main thread.
     ///
     /// Polls every few milliseconds until it has moved the panel: it appears
     /// under the system's item first, and each frame it stays there shows as
     /// a jump.
-    private static func followPanel(under anchor: CGRect, top: CGFloat, screenWidth: CGFloat) {
-        guard
-            let owner = NSRunningApplication.runningApplications(
-                withBundleIdentifier: "com.apple.controlcenter"
-            ).first
-        else { return }
-        let controlCenter = AXUIElementCreateApplication(owner.processIdentifier)
+    private static func followPanel(
+        under anchor: CGRect, top: CGFloat, screenWidth: CGFloat,
+        find: () -> AXUIElement?, keepsOpen: () -> Bool = { false }
+    ) {
         let margin: CGFloat = 8
         let gap: CGFloat = 10
         let deadline = Date().addingTimeInterval(2)
         var target: CGPoint?
         while true {
-            guard let panel = panelWindow(of: controlCenter), let frame = frame(of: panel) else {
-                if target != nil || Date() > deadline { return }
-                usleep(4_000)
+            guard let panel = find(), let frame = frame(of: panel) else {
+                if (target != nil || Date() > deadline) && !keepsOpen() { return }
+                usleep(target == nil ? 4_000 : 100_000)
                 continue
             }
             if target == nil {
@@ -101,6 +124,51 @@ enum SystemMenuExtras {
         let frames = children(panel).flatMap(children).compactMap(frame(of:))
         guard let first = frames.first else { return nil }
         return frames.dropFirst().reduce(first) { $0.union($1) }
+    }
+
+    /// The popover an application shows, found through what has focus in it.
+    private static func popover(of application: AXUIElement) -> AXUIElement? {
+        var value: AnyObject?
+        AXUIElementCopyAttributeValue(
+            application, kAXFocusedUIElementAttribute as CFString, &value)
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        var element = value as! AXUIElement
+        for _ in 0..<12 {
+            var role: AnyObject?
+            AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+            if role as? String == "AXPopover" { return element }
+            var parent: AnyObject?
+            guard
+                AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parent)
+                    == .success,
+                let parent, CFGetTypeID(parent) == AXUIElementGetTypeID()
+            else { return nil }
+            element = parent as! AXUIElement
+        }
+        return nil
+    }
+
+    /// An open status item menu shows up as a menu under the application's
+    /// status item; closed, it isn't there.
+    private static func isStatusMenuOpen(of application: AXUIElement) -> Bool {
+        func children(_ element: AXUIElement) -> [AXUIElement] {
+            var value: AnyObject?
+            AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value)
+            return value as? [AXUIElement] ?? []
+        }
+        func role(_ element: AXUIElement) -> String? {
+            var value: AnyObject?
+            AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value)
+            return value as? String
+        }
+        // The application's main menu bar is also a menu bar, and its menus
+        // are there while closed; its status items' bar is the narrow one.
+        let statusBars = children(application).filter {
+            role($0) == kAXMenuBarRole && (frame(of: $0)?.width ?? .infinity) < 500
+        }
+        return statusBars.flatMap(children).contains { item in
+            children(item).contains { role($0) == kAXMenuRole }
+        }
     }
 
     /// Control Center's panels are its system dialog windows.

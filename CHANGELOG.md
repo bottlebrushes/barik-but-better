@@ -2,12 +2,13 @@
 
 ## Unreleased
 
-- Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; pointing at a notification banner brings it above the bar so its close button works
+- Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; notification banners show over the bar, and pointing at one brings it above the bar so its close button works
 - While the system menu bar is revealed (pointer at the top edge), the bar slides down just below it instead of being covered
 - App menus `visibility = "hover"` shows just the Apple logo (or the app's icon) until pointed at; with the logo, the menus fade in over the spaces, which fade out in place; the clock's `notification-center` click presses Globe-N (fn-N) by default, and `barik notification-center` does the same
 - Status items open in a compact tray under a « chevron, like macOS's hidden menu bar items; drag one up into the bar to keep it there, and down out of the bar (or onto the chevron) to put it back; macOS's Wi-Fi, battery, sound, Control Center, clock and Now Playing items are left out while a Barik widget in the bar shows them; popups (weather's too) use Liquid Glass on macOS 26 and later
 - With Screen Recording on macOS 27, the tray and the bar show the menu bar's real icons (an app's own glyph, the battery's charge and state), captured only when an item changes since each capture shows the recording indicator; without it, app icons in grayscale. New `default.controlcenter` widget
 - `click-action = "system"` on the network, battery and volume widgets opens macOS's own Wi-Fi, Battery and Sound panels (Control Center when Sound isn't in the menu bar) instead of Barik's popups, centered under the widget with the system menu bar kept out of sight
+- Clicking an item in the tray or the bar opens its popover under it without showing the system menu bar (menus, which can't be moved, open where the item is, still without the menu bar)
 - Closing an open Notification Center from the bar no longer reveals the system menu bar
 - A widget dragged and dropped outside the bar no longer stays dimmed
 - Spaces: windows hidden instead of closed no longer stay in the bar; drag a window icon onto another space to move it, or a space onto another to swap them; `space.show-empty`

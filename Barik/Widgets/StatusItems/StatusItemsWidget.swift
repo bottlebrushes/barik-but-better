@@ -72,7 +72,7 @@ struct StatusItemsWidget: View {
             .offset(isDragged ? dragOffset : .zero)
             .opacity(isDragged ? 0.7 : 1)
             .zIndex(isDragged ? 1 : 0)
-            .onTapGesture { manager.press(item) }
+            .onTapGesture { manager.press(item, under: manager.itemFrames[item.id] ?? rect) }
             .gesture(unpinGesture(item))
             .contextMenu {
                 Button("Move to Tray") { manager.setPinned(false, item.id) }
@@ -222,6 +222,8 @@ private struct StatusItemTrayButton: View {
     @ObservedObject private var manager = StatusItemsManager.shared
     @State private var isHovered = false
     @State private var dragOffset: CGSize = .zero
+    /// Where the button is, so the item's popover opens under it.
+    @State private var frame: CGRect = .zero
 
     var body: some View {
         StatusItemIconView(item: item, size: iconSize)
@@ -234,12 +236,13 @@ private struct StatusItemTrayButton: View {
             .contentShape(Rectangle())
             .help(item.detail)
             .onHover { isHovered = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             .offset(dragOffset)
             .zIndex(dragOffset == .zero ? 0 : 1)
             .onTapGesture {
                 // Close the tray first so the item's menu keeps focus.
                 MenuBarPopup.hide(restoringFocus: true)
-                manager.press(item)
+                manager.press(item, under: frame)
             }
             .gesture(pinGesture)
             .contextMenu {
