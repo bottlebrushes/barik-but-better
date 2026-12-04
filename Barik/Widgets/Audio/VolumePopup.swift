@@ -51,7 +51,6 @@ struct VolumePopup: View {
         }
         .padding(16)
         .frame(width: 280)
-        .background(Color.black)
     }
 
     private var sectionDivider: some View {
