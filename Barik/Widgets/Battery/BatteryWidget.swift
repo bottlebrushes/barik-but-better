@@ -61,7 +61,7 @@ struct BatteryWidget: View {
             let rect = rect
             let showPopup = { MenuBarPopup.show(rect: rect, id: "battery") { BatteryPopup() } }
             if opensSystemPanel {
-                SystemMenuExtras.open([.battery], fallback: showPopup)
+                SystemMenuExtras.open([.battery], under: rect, fallback: showPopup)
             } else {
                 showPopup()
             }

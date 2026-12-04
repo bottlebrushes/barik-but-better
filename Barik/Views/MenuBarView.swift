@@ -55,6 +55,7 @@ struct MenuBarView: View {
                         .opacity(draggingItem?.instanceID == item.instanceID ? 0.5 : 1.0)
                         .onDrag {
                             draggingItem = item
+                            endDragWhenMouseReleased()
                             return NSItemProvider(object: item.instanceID.uuidString as NSString)
                         }
                         .onDrop(
@@ -98,6 +99,20 @@ struct MenuBarView: View {
 
     private func persistWidgetOrder() {
         configManager.updateDisplayedWidgets(widgetItems)
+    }
+
+    /// A drag dropped outside every widget gets no `performDrop`, which would
+    /// leave the dragged widget dimmed and hold back config reloads. Ends the
+    /// drag once the mouse button is up, keeping the order it showed.
+    private func endDragWhenMouseReleased() {
+        // Timers in the default run loop mode wait out the drag session.
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { timer in
+            guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+            timer.invalidate()
+            guard draggingItem != nil else { return }
+            draggingItem = nil
+            persistWidgetOrder()
+        }
     }
 
     private func overflowWidget(for side: MenuBarOverflow.Side) -> some View {

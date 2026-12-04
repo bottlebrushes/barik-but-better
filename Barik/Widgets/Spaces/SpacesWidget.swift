@@ -94,10 +94,11 @@ struct SpacesWidget: View {
         .environmentObject(viewModel)
         .environmentObject(dragModel)
         .zIndex(expandedGroupedApp == nil && !dragModel.isDragging ? 0 : 1)
-        .frame(width: appMenus.areMenusRevealed ? 0 : nil, alignment: .trailing)
+        // Hovering the Apple logo fades the app menus in over the spaces;
+        // the spaces fade out under them, keeping their place.
         .opacity(appMenus.areMenusRevealed ? 0 : 1)
         .allowsHitTesting(!appMenus.areMenusRevealed)
-        .animation(.smooth(duration: 0.2), value: appMenus.areMenusRevealed)
+        .animation(.easeInOut(duration: 0.2), value: appMenus.areMenusRevealed)
         // After the Apple logo, start a fixed gap from its glyph rather than
         // a widget gap from its slot.
         .padding(.leading, leadingAdjustment)

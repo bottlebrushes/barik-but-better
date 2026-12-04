@@ -10,25 +10,118 @@ enum SystemMenuExtras {
         case wifi, battery, sound, bluetooth, controlCenter = "controlcenter"
     }
 
-    /// Presses the first of `items` that is in the system menu bar, keeping
-    /// the menu bar itself invisible while its panel is up, and calls
-    /// `fallback` when there is no item to press. Call on the main thread;
-    /// `fallback` runs there too. Needs Accessibility.
-    static func open(_ items: [Item], fallback: @escaping () -> Void) {
-        SystemMenuBarCloak.shared.cover()
+    /// Presses the first of `items` that is in the system menu bar and moves
+    /// the panel it opens under `anchor` (the widget's frame, in screen
+    /// coordinates from the top left), keeping the system menu bar invisible
+    /// while the panel is up. Calls `fallback` when there is no item to press.
+    /// Call on the main thread; `fallback` runs there too. Needs Accessibility.
+    static func open(_ items: [Item], under anchor: CGRect, fallback: @escaping () -> Void) {
+        let cloak = SystemMenuBarCloak.shared
+        cloak.cover()
+        let top = ConfigManager.shared.config.experimental.foreground.resolveHeight()
+        let screen = NSScreen.screens.first?.frame ?? .zero
         DispatchQueue.global(qos: .userInitiated).async {
-            for item in items {
-                if let element = element(for: item),
-                    AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
-                {
-                    return
+            let pressed = items.contains { item in
+                guard let element = element(for: item) else { return false }
+                return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+            }
+            guard pressed else {
+                DispatchQueue.main.async {
+                    cloak.uncover()
+                    fallback()
+                }
+                return
+            }
+            followPanel(under: anchor, top: top, screenWidth: screen.width)
+            // The revealed menu bar takes about half a second to hide again
+            // once its panel closes; showing it before then would flash it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { cloak.uncover() }
+        }
+    }
+
+    /// Moves the panel the press opened so its visible part is centered under
+    /// `anchor` and starts at `top`, kept on screen, and holds it there until
+    /// it closes. Returns once the panel has closed, or after 2 s without one
+    /// opening. Blocks; call off the main thread.
+    private static func followPanel(under anchor: CGRect, top: CGFloat, screenWidth: CGFloat) {
+        guard
+            let owner = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "com.apple.controlcenter"
+            ).first
+        else { return }
+        let controlCenter = AXUIElementCreateApplication(owner.processIdentifier)
+        let margin: CGFloat = 8
+        let deadline = Date().addingTimeInterval(2)
+        var target: CGPoint?
+        while true {
+            guard let panel = panelWindow(of: controlCenter), let frame = frame(of: panel) else {
+                if target != nil || Date() > deadline { return }
+                usleep(20_000)
+                continue
+            }
+            if target == nil {
+                // Wait for the contents to be laid out: they are where to
+                // center, the window around them is mostly transparent.
+                guard let content = contentFrame(of: panel) else {
+                    if Date() > deadline { return }
+                    usleep(20_000)
+                    continue
+                }
+                let shift = min(
+                    max(anchor.midX - content.midX, margin - content.minX),
+                    screenWidth - margin - content.maxX)
+                target = CGPoint(x: frame.minX + shift, y: top)
+            }
+            guard let target else { continue }
+            // Control Center can move it back as its contents change.
+            if abs(frame.minX - target.x) > 0.5 || abs(frame.minY - target.y) > 0.5 {
+                var value = target
+                if let axValue = AXValueCreate(.cgPoint, &value) {
+                    AXUIElementSetAttributeValue(panel, kAXPositionAttribute as CFString, axValue)
                 }
             }
-            DispatchQueue.main.async {
-                SystemMenuBarCloak.shared.uncover()
-                fallback()
-            }
+            usleep(100_000)
         }
+    }
+
+    /// The panel's visible part: what its hosting view holds.
+    private static func contentFrame(of panel: AXUIElement) -> CGRect? {
+        func children(_ element: AXUIElement) -> [AXUIElement] {
+            var value: AnyObject?
+            AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value)
+            return value as? [AXUIElement] ?? []
+        }
+        let frames = children(panel).flatMap(children).compactMap(frame(of:))
+        guard let first = frames.first else { return nil }
+        return frames.dropFirst().reduce(first) { $0.union($1) }
+    }
+
+    /// Control Center's panels are its system dialog windows.
+    private static func panelWindow(of controlCenter: AXUIElement) -> AXUIElement? {
+        var windows: AnyObject?
+        AXUIElementCopyAttributeValue(controlCenter, kAXWindowsAttribute as CFString, &windows)
+        return (windows as? [AXUIElement])?.first { window in
+            var subrole: AnyObject?
+            AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole)
+            return subrole as? String == "AXSystemDialog"
+        }
+    }
+
+    private static func frame(of element: AXUIElement) -> CGRect? {
+        var positionValue: AnyObject?
+        var sizeValue: AnyObject?
+        guard
+            AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue)
+                == .success,
+            AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue)
+                == .success,
+            let positionValue, let sizeValue
+        else { return nil }
+        var position = CGPoint.zero
+        var size = CGSize.zero
+        AXValueGetValue(positionValue as! AXValue, .cgPoint, &position)
+        AXValueGetValue(sizeValue as! AXValue, .cgSize, &size)
+        return CGRect(origin: position, size: size)
     }
 
     /// From macOS 27 MenuBarAgent draws the system's items; Control Center did
@@ -77,10 +170,10 @@ enum SystemMenuExtras {
 ///
 /// Uses the private `SLSSetMenuBarInsetAndAlpha` (resolved at runtime, as
 /// SketchyBar does). The window server undoes it when Barik exits, so a crash
-/// can't leave the menu bar invisible.
+/// can't leave the menu bar invisible. Main thread only.
 final class SystemMenuBarCloak {
     static let shared = SystemMenuBarCloak()
-    /// Posted on the main thread when `isActive` changes.
+    /// Posted when `isActive` changes.
     static let didChange = Notification.Name("SystemMenuBarCloakDidChange")
 
     private typealias ConnectionFn = @convention(c) () -> Int32
@@ -88,13 +181,11 @@ final class SystemMenuBarCloak {
 
     private let connection: Int32
     private let setInsetAndAlpha: InsetAndAlphaFn?
+    /// Panels still up; a second panel can open before the first's cover ends.
+    private var covers = 0
 
-    /// Whether the menu bar is being kept invisible. Main thread only, like
-    /// the rest of this class.
-    private(set) var isActive = false
-    private var watch: Timer?
-    private var coveredAt = Date.distantPast
-    private var panelSeen = false
+    /// Whether the menu bar is being kept invisible.
+    var isActive: Bool { covers > 0 }
 
     private init() {
         let skyLight = dlopen(
@@ -111,62 +202,20 @@ final class SystemMenuBarCloak {
         }
     }
 
-    /// Hides the menu bar until the Control Center panel that opens next
-    /// closes, or until 2 s pass without one opening.
+    /// Each call needs a matching `uncover()`.
     func cover() {
         guard let setInsetAndAlpha else { return }
+        covers += 1
+        guard covers == 1 else { return }
         _ = setInsetAndAlpha(connection, 0, 1, 0)
-        coveredAt = Date()
-        panelSeen = false
-        setActive(true)
-        watch?.invalidate()
-        watch = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
-            self?.checkPanel()
-        }
-    }
-
-    func uncover() {
-        watch?.invalidate()
-        watch = nil
-        guard isActive, let setInsetAndAlpha else { return }
-        _ = setInsetAndAlpha(connection, 0, 1, 1)
-        setActive(false)
-    }
-
-    private func checkPanel() {
-        if Self.isControlCenterPanelShown() {
-            panelSeen = true
-            return
-        }
-        guard panelSeen || Date().timeIntervalSince(coveredAt) > 2 else { return }
-        // The revealed menu bar takes about half a second to hide again once
-        // its panel closes; showing it before then would flash it.
-        watch?.invalidate()
-        watch = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
-            self?.uncover()
-        }
-    }
-
-    private func setActive(_ active: Bool) {
-        guard isActive != active else { return }
-        isActive = active
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
-    /// Control Center draws the menu bar items' panels at pop-up menu level.
-    private static func isControlCenterPanelShown() -> Bool {
-        guard
-            let pid = NSRunningApplication.runningApplications(
-                withBundleIdentifier: "com.apple.controlcenter"
-            ).first?.processIdentifier,
-            let windows = CGWindowListCopyWindowInfo(
-                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]]
-        else { return false }
-        let popUpMenuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
-        return windows.contains { window in
-            window[kCGWindowOwnerPID as String] as? pid_t == pid
-                && window[kCGWindowLayer as String] as? Int ?? 0 >= popUpMenuLevel
-        }
+    func uncover() {
+        guard let setInsetAndAlpha, covers > 0 else { return }
+        covers -= 1
+        guard covers == 0 else { return }
+        _ = setInsetAndAlpha(connection, 0, 1, 1)
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 }
