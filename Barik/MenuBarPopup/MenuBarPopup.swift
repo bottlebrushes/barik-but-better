@@ -22,7 +22,9 @@ class HidingPanel: NSPanel, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        // Something else took keyboard focus, so it stays there.
+        // Something else took keyboard focus, so it stays there; unless it is
+        // the popup of an item opened from the tray, which stays open with it.
+        guard !MenuBarPopup.isHeldOpen else { return }
         MenuBarPopup.hide(restoringFocus: false)
     }
 
@@ -41,6 +43,9 @@ class MenuBarPopup {
     private static var previousApp: NSRunningApplication?
     /// Watches clicks in other apps while the popup is shown, which close it.
     private static var outsideClickMonitor: Any?
+    /// While an item opened from the tray shows its own popup, the tray stays
+    /// open even though that popup takes keyboard focus, and clicks in it.
+    static var isHeldOpen = false
 
     static func show<Content: View>(
         rect: CGRect, id: String, @ViewBuilder content: @escaping () -> Content
@@ -150,6 +155,7 @@ class MenuBarPopup {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { _ in
+            if isHeldOpen, SystemMenuExtras.isPointerOnHeldPopup() { return }
             hide(restoringFocus: false)
         }
     }

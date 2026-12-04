@@ -77,32 +77,56 @@ enum SystemMenuExtras {
     ///
     /// A popover closes when its own application is clicked away from, and
     /// that application isn't the active one here, so a click anywhere else
-    /// closes it too.
-    static func holdStatusItemPopup(pid: pid_t, under anchor: CGRect) {
+    /// closes it too. `onClose` runs on the main thread once the popover or
+    /// menu has closed.
+    static func holdStatusItemPopup(
+        pid: pid_t, under anchor: CGRect, onClose: (() -> Void)? = nil
+    ) {
         let cloak = SystemMenuBarCloak.shared
         cloak.cover()
         let barHeight = ConfigManager.shared.config.experimental.foreground.resolveHeight()
         let top = max(barHeight, anchor.maxY)
         let screen = NSScreen.screens.first?.frame ?? .zero
         let application = AXUIElementCreateApplication(pid)
+        heldApplication = application
         let dismissal = OutsideClickMonitor {
-            guard let popover = popover(of: application), let frame = frame(of: popover) else {
-                return
-            }
-            let mouse = NSEvent.mouseLocation
-            let pointer = CGPoint(x: mouse.x, y: screen.maxY - mouse.y)
-            if !frame.contains(pointer) {
-                AXUIElementPerformAction(popover, kAXCancelAction as CFString)
-            }
+            guard let popover = popover(of: application), let frame = frame(of: popover),
+                !frame.contains(pointer())
+            else { return }
+            AXUIElementPerformAction(popover, kAXCancelAction as CFString)
         }
         DispatchQueue.global(qos: .userInitiated).async {
             followPanel(
                 under: anchor, top: top, screenWidth: screen.width,
                 find: { popover(of: application) },
                 keepsOpen: { isStatusMenuOpen(of: application) })
-            DispatchQueue.main.async { dismissal.stop() }
+            DispatchQueue.main.async {
+                dismissal.stop()
+                if let held = heldApplication, CFEqual(held, application) { heldApplication = nil }
+                onClose?()
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { cloak.uncover() }
         }
+    }
+
+    /// The application whose status item popup is up, opened by
+    /// `holdStatusItemPopup`. Main thread only.
+    private static var heldApplication: AXUIElement?
+
+    /// Whether the pointer is on the popover of the status item held open.
+    /// Main thread only.
+    static func isPointerOnHeldPopup() -> Bool {
+        guard let heldApplication, let popover = popover(of: heldApplication),
+            let frame = frame(of: popover)
+        else { return false }
+        return frame.contains(pointer())
+    }
+
+    /// The pointer, in screen coordinates from the top left.
+    private static func pointer() -> CGPoint {
+        let mouse = NSEvent.mouseLocation
+        let height = NSScreen.screens.first?.frame.maxY ?? 0
+        return CGPoint(x: mouse.x, y: height - mouse.y)
     }
 
     /// Moves the panel `find` returns so its visible part is centered under

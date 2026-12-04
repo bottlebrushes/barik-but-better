@@ -240,9 +240,9 @@ private struct StatusItemTrayButton: View {
             .offset(dragOffset)
             .zIndex(dragOffset == .zero ? 0 : 1)
             .onTapGesture {
-                // Close the tray first so the item's menu keeps focus.
-                MenuBarPopup.hide(restoringFocus: true)
-                manager.press(item, under: frame)
+                // The tray stays open, under the item's own popup.
+                MenuBarPopup.isHeldOpen = true
+                manager.press(item, under: frame) { MenuBarPopup.isHeldOpen = false }
             }
             .gesture(pinGesture)
             .contextMenu {
