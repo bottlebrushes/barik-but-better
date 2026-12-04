@@ -16,14 +16,17 @@ struct StatusItemsWidget: View {
 
     @ObservedObject private var manager = StatusItemsManager.shared
     @ObservedObject private var permission = AccessibilityPermission.shared
+    @ObservedObject private var configManager = ConfigManager.shared
     @State private var rect: CGRect = .zero
     /// The pinned item being dragged, and how far.
     @State private var draggedID: String?
     @State private var dragOffset: CGSize = .zero
 
     private var shownItems: [StatusItem] {
-        manager.items.filter {
+        let covered = WidgetCoveredItems(configManager.config)
+        return manager.items.filter {
             (showSystemItems || !$0.isSystem) && !manager.hidden.contains($0.id)
+                && !covered.contains($0)
         }
     }
 
@@ -141,13 +144,15 @@ private struct StatusItemsTray: View {
     let showSystemItems: Bool
 
     @ObservedObject private var manager = StatusItemsManager.shared
+    @ObservedObject private var configManager = ConfigManager.shared
 
     private static let columns = 8
 
     private var items: [StatusItem] {
-        manager.items.filter {
+        let covered = WidgetCoveredItems(configManager.config)
+        return manager.items.filter {
             (showSystemItems || !$0.isSystem) && !manager.hidden.contains($0.id)
-                && !manager.pinned.contains($0.id)
+                && !manager.pinned.contains($0.id) && !covered.contains($0)
         }
     }
 
@@ -177,6 +182,35 @@ private struct StatusItemsTray: View {
         }
         .padding(10)
         .fixedSize()
+    }
+}
+
+/// macOS's own items that a Barik widget in the bar already shows (Wi-Fi,
+/// battery, sound, clock, Now Playing), left out of the tray and the bar so
+/// each shows once, as the widget. The widget can open the same panel
+/// (`click-action = "system"`).
+private struct WidgetCoveredItems {
+    private static let widgetForExtra = [
+        "wifi": "default.network",
+        "battery": "default.battery",
+        "sound": "default.volume",
+        "clock": "default.time",
+        "now-playing": "default.nowplaying",
+        "nowplaying": "default.nowplaying",
+    ]
+
+    private let displayedWidgets: Set<String>
+
+    init(_ config: Config) {
+        displayedWidgets = Set(config.rootToml.widgets.displayed.map(\.id))
+    }
+
+    func contains(_ item: StatusItem) -> Bool {
+        guard item.isSystem,
+            let extra = item.id.components(separatedBy: ".").last?.lowercased(),
+            let widget = Self.widgetForExtra[extra]
+        else { return false }
+        return displayedWidgets.contains(widget)
     }
 }
 

@@ -244,7 +244,7 @@ max-menus = 8
 show-apple-menu = false           # Apple menu, always shown
 
 [widgets.default.statusitems]     # menu bar icons in a tray behind a « chevron (needs Accessibility)
-show-system-items = true
+show-system-items = true          # macOS's own items, except those a Barik widget in the bar shows (Wi-Fi, battery, sound, clock, Now Playing)
 icon-size = 16
 
 [zen]
