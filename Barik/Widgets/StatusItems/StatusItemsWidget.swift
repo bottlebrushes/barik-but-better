@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// A chevron that brings the system menu bar's status items into the bar.
+/// A « chevron that opens the system menu bar's status items in a tray under
+/// it, like macOS's own hidden menu bar items.
 ///
-/// Clicking the chevron shows every item that is not hidden; pinned items stay
-/// in the bar all the time. Clicking an item opens its real menu. Right-click
-/// an item to pin or hide it, or the chevron to bring hidden items back.
+/// Pinned items stay in the bar all the time. Clicking an item opens its real
+/// menu. Right-click an item to pin or hide it, or the chevron to bring hidden
+/// items back.
 struct StatusItemsWidget: View {
     @EnvironmentObject var configProvider: ConfigProvider
     var config: ConfigData { configProvider.config }
@@ -14,7 +15,7 @@ struct StatusItemsWidget: View {
 
     @ObservedObject private var manager = StatusItemsManager.shared
     @ObservedObject private var permission = AccessibilityPermission.shared
-    @State private var isExpanded = false
+    @State private var rect: CGRect = .zero
 
     private var shownItems: [StatusItem] {
         manager.items.filter {
@@ -26,18 +27,9 @@ struct StatusItemsWidget: View {
         shownItems.filter { manager.pinned.contains($0.id) }
     }
 
-    private var otherItems: [StatusItem] {
-        shownItems.filter { !manager.pinned.contains($0.id) }
-    }
-
     var body: some View {
         HStack(spacing: 8) {
             if permission.isTrusted {
-                if isExpanded {
-                    ForEach(otherItems) { item in
-                        itemView(item)
-                    }
-                }
                 ForEach(pinnedItems) { item in
                     itemView(item)
                 }
@@ -47,7 +39,7 @@ struct StatusItemsWidget: View {
         .experimentalConfiguration(cornerRadius: 15)
         .frame(maxHeight: .infinity)
         .background(.black.opacity(0.001))
-        .animation(.smooth(duration: 0.2), value: isExpanded)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect = $0 }
         .animation(.smooth(duration: 0.2), value: shownItems.map(\.id))
         .onAppear {
             permission.requestOnce()
@@ -69,22 +61,14 @@ struct StatusItemsWidget: View {
                 }
             )
             .onDisappear { manager.itemFrames[item.id] = nil }
-            .onTapGesture {
-                manager.press(item)
-                if !manager.pinned.contains(item.id) {
-                    isExpanded = false
-                }
-            }
+            .onTapGesture { manager.press(item) }
             .transition(.blurReplace)
     }
 
     private var chevron: some View {
-        Image(
-            systemName: !permission.isTrusted
-                ? "lock.fill" : isExpanded ? "chevron.right" : "chevron.left"
-        )
+        Image(systemName: permission.isTrusted ? "chevron.left.2" : "lock.fill")
         .font(.system(size: 12, weight: .semibold))
-        .frame(width: 14)
+        .frame(width: 18)
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .background(
@@ -106,9 +90,82 @@ struct StatusItemsWidget: View {
                 permission.openSettings()
                 return
             }
-            if !isExpanded { manager.refresh() }
-            isExpanded.toggle()
+            manager.refresh()
+            let iconSize = iconSize
+            let showSystemItems = showSystemItems
+            MenuBarPopup.show(rect: rect, id: "statusitems") {
+                StatusItemsTray(iconSize: iconSize, showSystemItems: showSystemItems)
+            }
         }
+    }
+}
+
+/// The status items that are neither pinned nor hidden, in a grid.
+private struct StatusItemsTray: View {
+    let iconSize: CGFloat
+    let showSystemItems: Bool
+
+    @ObservedObject private var manager = StatusItemsManager.shared
+
+    private static let columns = 8
+
+    private var items: [StatusItem] {
+        manager.items.filter {
+            (showSystemItems || !$0.isSystem) && !manager.hidden.contains($0.id)
+                && !manager.pinned.contains($0.id)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if items.isEmpty {
+                Text("No menu bar items")
+                    .foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.fixed(iconSize + 12), spacing: 6),
+                        count: min(items.count, Self.columns)),
+                    spacing: 10
+                ) {
+                    ForEach(items) { item in
+                        StatusItemTrayButton(item: item, iconSize: iconSize)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .foregroundStyle(.white)
+    }
+}
+
+private struct StatusItemTrayButton: View {
+    let item: StatusItem
+    let iconSize: CGFloat
+
+    @ObservedObject private var manager = StatusItemsManager.shared
+    @State private var isHovered = false
+
+    var body: some View {
+        StatusItemIconView(item: item, size: iconSize)
+            .frame(width: iconSize + 12, height: iconSize + 12)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.white.opacity(isHovered ? 0.15 : 0))
+            )
+            .contentShape(Rectangle())
+            .help(item.detail)
+            .onHover { isHovered = $0 }
+            .onTapGesture {
+                // Close the tray first so the item's menu keeps focus.
+                MenuBarPopup.hide(restoringFocus: true)
+                manager.press(item)
+            }
+            .contextMenu {
+                Button("Pin to Bar") { manager.setPinned(true, item.id) }
+                Button("Hide") { manager.setHidden(true, item.id) }
+            }
     }
 }
 

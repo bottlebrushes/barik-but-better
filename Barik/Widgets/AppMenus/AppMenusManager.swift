@@ -17,6 +17,9 @@ final class AppMenusManager: ObservableObject {
     /// Whether a `hover` or `click` widget is showing its menu titles; the
     /// spaces widget steps aside meanwhile so the titles have the room.
     @Published var areMenusRevealed = false
+    /// Whether the Apple logo is drawn at the system menu bar's position; the
+    /// spaces then line up with it instead of the bar's padding.
+    @Published var isAppleLogoShown = false
 
     /// Fires when a run of popped-up menus ends, however it ended.
     let menuSessionEnded = PassthroughSubject<Void, Never>()
