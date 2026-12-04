@@ -186,14 +186,15 @@ private struct StatusItemsTray: View {
 }
 
 /// macOS's own items that a Barik widget in the bar already shows (Wi-Fi,
-/// battery, sound, clock, Now Playing), left out of the tray and the bar so
-/// each shows once, as the widget. The widget can open the same panel
-/// (`click-action = "system"`).
+/// battery, sound, Control Center, clock, Now Playing), left out of the tray
+/// and the bar so each shows once, as the widget. The widget can open the
+/// same panel (`click-action = "system"`).
 private struct WidgetCoveredItems {
     private static let widgetForExtra = [
         "wifi": "default.network",
         "battery": "default.battery",
         "sound": "default.volume",
+        "controlcenter": "default.controlcenter",
         "clock": "default.time",
         "now-playing": "default.nowplaying",
         "nowplaying": "default.nowplaying",
@@ -224,7 +225,8 @@ private struct StatusItemTrayButton: View {
 
     var body: some View {
         StatusItemIconView(item: item, size: iconSize)
-            .frame(width: iconSize + 14, height: iconSize + 14)
+            .padding(.horizontal, 7)
+            .frame(minWidth: iconSize + 14, minHeight: iconSize + 14)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.white.opacity(isHovered && dragOffset == .zero ? 0.18 : 0))
@@ -262,15 +264,19 @@ private struct StatusItemTrayButton: View {
     }
 }
 
-/// An item's icon: a symbol for macOS's own extras, the owning application's
-/// icon for everything else. Status items publish no image through
-/// Accessibility, and capturing the real one would need Screen Recording.
+/// An item's icon: the real one the menu bar draws, once captured (see
+/// `StatusItemImages`), else a symbol for macOS's own extras or the owning
+/// application's icon. Status items publish no image through Accessibility.
 private struct StatusItemIconView: View {
     let item: StatusItem
     let size: CGFloat
 
+    @ObservedObject private var images = StatusItemImages.shared
+
     var body: some View {
-        if let symbol = StatusItemIcons.symbol(for: item) {
+        if let icon = images.icons[item.id] {
+            StatusItemIconImage(icon: icon)
+        } else if let symbol = StatusItemIcons.symbol(for: item) {
             Image(systemName: symbol)
                 .font(.system(size: size * 0.85))
                 .frame(width: size, height: size)

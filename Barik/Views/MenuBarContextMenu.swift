@@ -6,6 +6,7 @@ final class MenuBarContextMenu: NSMenu, NSMenuDelegate {
         ("default.spaces", "Spaces"),
         ("default.network", "Network"),
         ("default.battery", "Battery"),
+        ("default.controlcenter", "Control Center"),
         ("default.time", "Time & Calendar"),
         ("default.nowplaying", "Now Playing"),
         ("default.weather", "Weather"),

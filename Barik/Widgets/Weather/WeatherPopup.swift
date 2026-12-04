@@ -128,7 +128,6 @@ struct WeatherPopup: View {
             }
         }
         .frame(width: 280)
-        .background(Color.black)
     }
 }
 

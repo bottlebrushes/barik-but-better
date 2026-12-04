@@ -20,8 +20,11 @@ struct VolumeWidget: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            symbol
-                .contentTransition(.symbolEffect(.replace))
+            // macOS's own Sound icon when Sound is in the menu bar.
+            SystemMenuBarIcon(extra: "sound") {
+                symbol
+                    .contentTransition(.symbolEffect(.replace))
+            }
             if showPercentage, let volume = audioManager.volume {
                 Text("\(Int((volume * 100).rounded()))%")
                     .font(.system(size: 12, weight: .semibold))

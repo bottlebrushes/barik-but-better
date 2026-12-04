@@ -124,6 +124,7 @@ displayed = [ # widgets on menu bar
     "default.nowplaying",
     "default.network",
     "default.battery",
+    "default.controlcenter",          # macOS's Control Center icon; opens Control Center
     "divider",
     # { "default.time" = { time-zone = "America/Los_Angeles", format = "E d, hh:mm" } },
     "default.time",
@@ -244,8 +245,9 @@ max-menus = 8
 show-apple-menu = false           # Apple menu, always shown
 
 [widgets.default.statusitems]     # menu bar icons in a tray behind a « chevron (needs Accessibility)
-show-system-items = true          # macOS's own items, except those a Barik widget in the bar shows (Wi-Fi, battery, sound, clock, Now Playing)
-icon-size = 16
+show-system-items = true          # macOS's own items, except those a Barik widget in the bar shows (Wi-Fi, battery, sound, Control Center, clock, Now Playing)
+icon-size = 16                    # stand-in icons; with Screen Recording the tray, the network, battery,
+                                  # volume and Control Center widgets show the menu bar's real icons
 
 [zen]
 hide = ["default.weather"]        # widgets hidden while Zen Mode is on (right-click menu or `barik zen`)

@@ -18,29 +18,8 @@ struct BatteryWidget: View {
 
     var body: some View {
         ZStack {
-            ZStack(alignment: .leading) {
-                BatteryBodyView(mask: false)
-                    .opacity(showPercentage ? 0.3 : 0.4)
-                BatteryBodyView(mask: true)
-                    .clipShape(
-                        Rectangle().path(
-                            in: CGRect(
-                                x: showPercentage ? 0 : 2,
-                                y: 0,
-                                width: 30 * Int(level)
-                                    / (showPercentage ? 110 : 130),
-                                height: .bitWidth
-                            )
-                        )
-                    )
-                    .foregroundStyle(batteryColor)
-                BatteryText(
-                    level: level, isCharging: isCharging,
-                    isPluggedIn: isPluggedIn
-                )
-                .foregroundStyle(batteryTextColor)
-            }
-            .frame(width: 30, height: 10)
+            // macOS's own battery icon, with all its states, once captured.
+            SystemMenuBarIcon(extra: "battery") { barikBattery }
             .background(
                 GeometryReader { geometry in
                     Color.clear
@@ -66,7 +45,32 @@ struct BatteryWidget: View {
                 showPopup()
             }
         }
+    }
 
+    private var barikBattery: some View {
+        ZStack(alignment: .leading) {
+            BatteryBodyView(mask: false)
+                .opacity(showPercentage ? 0.3 : 0.4)
+            BatteryBodyView(mask: true)
+                .clipShape(
+                    Rectangle().path(
+                        in: CGRect(
+                            x: showPercentage ? 0 : 2,
+                            y: 0,
+                            width: 30 * Int(level)
+                                / (showPercentage ? 110 : 130),
+                            height: .bitWidth
+                        )
+                    )
+                )
+                .foregroundStyle(batteryColor)
+            BatteryText(
+                level: level, isCharging: isCharging,
+                isPluggedIn: isPluggedIn
+            )
+            .foregroundStyle(batteryTextColor)
+        }
+        .frame(width: 30, height: 10)
     }
 
     private var batteryTextColor: Color {

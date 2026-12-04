@@ -179,6 +179,9 @@ struct MenuBarView: View {
             WeatherWidget()
                 .environmentObject(config)
 
+        case "default.controlcenter":
+            ControlCenterWidget()
+
         case "default.claude-usage":
             ClaudeUsageWidget()
                 .environmentObject(config)

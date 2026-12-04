@@ -40,9 +40,13 @@ enum SystemMenuExtras {
     }
 
     /// Moves the panel the press opened so its visible part is centered under
-    /// `anchor` and starts at `top`, kept on screen, and holds it there until
-    /// it closes. Returns once the panel has closed, or after 2 s without one
-    /// opening. Blocks; call off the main thread.
+    /// `anchor` and starts a little below `top`, kept on screen, and holds it
+    /// there until it closes. Returns once the panel has closed, or after 2 s
+    /// without one opening. Blocks; call off the main thread.
+    ///
+    /// Polls every few milliseconds until it has moved the panel: it appears
+    /// under the system's item first, and each frame it stays there shows as
+    /// a jump.
     private static func followPanel(under anchor: CGRect, top: CGFloat, screenWidth: CGFloat) {
         guard
             let owner = NSRunningApplication.runningApplications(
@@ -51,12 +55,13 @@ enum SystemMenuExtras {
         else { return }
         let controlCenter = AXUIElementCreateApplication(owner.processIdentifier)
         let margin: CGFloat = 8
+        let gap: CGFloat = 10
         let deadline = Date().addingTimeInterval(2)
         var target: CGPoint?
         while true {
             guard let panel = panelWindow(of: controlCenter), let frame = frame(of: panel) else {
                 if target != nil || Date() > deadline { return }
-                usleep(20_000)
+                usleep(4_000)
                 continue
             }
             if target == nil {
@@ -64,13 +69,15 @@ enum SystemMenuExtras {
                 // center, the window around them is mostly transparent.
                 guard let content = contentFrame(of: panel) else {
                     if Date() > deadline { return }
-                    usleep(20_000)
+                    usleep(4_000)
                     continue
                 }
                 let shift = min(
                     max(anchor.midX - content.midX, margin - content.minX),
                     screenWidth - margin - content.maxX)
-                target = CGPoint(x: frame.minX + shift, y: top)
+                // Control Center's own window starts at the top of the screen,
+                // the others' below the menu bar: line up the contents.
+                target = CGPoint(x: frame.minX + shift, y: frame.minY + top + gap - content.minY)
             }
             guard let target else { continue }
             // Control Center can move it back as its contents change.
