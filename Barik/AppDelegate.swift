@@ -67,6 +67,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let menuBarPanel { bannerYield.attach(to: menuBarPanel) }
         notificationBannerYield = bannerYield
+        // A system panel Barik opened reveals the menu bar, which Barik keeps
+        // invisible meanwhile: the bar then stays where it is, above it.
+        NotificationCenter.default.addObserver(
+            forName: SystemMenuBarCloak.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.updateMenuBarPanelLevel()
+            self?.updateMenuBarPanelPosition(animated: false)
+        }
         // The menu bar can be revealed on one space and hidden on another.
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
@@ -79,7 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateMenuBarPanelLevel() {
         guard let panel = menuBarPanel else { return }
-        let menuBarHidden = menuBarRevealMonitor.map { !$0.isMenuBarVisible } ?? false
+        let menuBarHidden =
+            menuBarRevealMonitor.map { !$0.isMenuBarVisible } ?? false
+            || SystemMenuBarCloak.shared.isActive
         let yieldingToBanner = notificationBannerYield?.isYielding ?? false
         let aboveMenuBarShield = menuBarHidden && !yieldingToBanner
         let level =
@@ -100,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let panel = menuBarPanel, let screen = NSScreen.main else { return }
         let barHeight = ConfigManager.shared.config.experimental.foreground.resolveHeight()
         var offset: CGFloat = 0
-        if menuBarRevealMonitor?.isMenuBarVisible == true {
+        if menuBarRevealMonitor?.isMenuBarVisible == true, !SystemMenuBarCloak.shared.isActive {
             let notchHeight = screen.safeAreaInsets.top
             let menuBarHeight = notchHeight > 0 ? notchHeight : NSStatusBar.system.thickness
             // Widgets are 30 pt tall, centered in the bar.
