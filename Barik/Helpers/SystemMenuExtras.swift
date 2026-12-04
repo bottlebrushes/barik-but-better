@@ -135,9 +135,9 @@ enum SystemMenuExtras {
     /// `keepsOpen` is false, or after 2 s without either. Blocks; call off the
     /// main thread.
     ///
-    /// Polls every few milliseconds until it has moved the panel: it appears
-    /// under the system's item first, and each frame it stays there shows as
-    /// a jump.
+    /// The panel appears under the system's item and grows from there as it
+    /// opens, so for its first moments this corrects it every few
+    /// milliseconds; each frame it shows elsewhere is a jump.
     private static func followPanel(
         under anchor: CGRect, top: CGFloat, screenWidth: CGFloat,
         find: () -> AXUIElement?, keepsOpen: () -> Bool = { false }
@@ -145,37 +145,39 @@ enum SystemMenuExtras {
         let margin: CGFloat = 8
         let gap: CGFloat = 10
         let deadline = Date().addingTimeInterval(2)
-        var target: CGPoint?
+        var panel: AXUIElement?
+        var placedAt: Date?
         while true {
-            guard let panel = find(), let frame = frame(of: panel) else {
-                if (target != nil || Date() > deadline) && !keepsOpen() { return }
-                usleep(target == nil ? 4_000 : 100_000)
+            if panel.flatMap(frame(of:)) == nil { panel = find() }
+            guard let current = panel, let frame = frame(of: current) else {
+                panel = nil
+                if (placedAt != nil || Date() > deadline) && !keepsOpen() { return }
+                usleep(placedAt == nil ? 4_000 : 100_000)
                 continue
             }
-            if target == nil {
-                // Wait for the contents to be laid out: they are where to
-                // center, the window around them is mostly transparent.
-                guard let content = contentFrame(of: panel) else {
-                    if Date() > deadline { return }
-                    usleep(4_000)
-                    continue
-                }
-                let shift = min(
-                    max(anchor.midX - content.midX, margin - content.minX),
-                    screenWidth - margin - content.maxX)
-                // Control Center's own window starts at the top of the screen,
-                // the others' below the menu bar: line up the contents.
-                target = CGPoint(x: frame.minX + shift, y: frame.minY + top + gap - content.minY)
+            // Center the contents: around some panels (Control Center's) the
+            // window is mostly transparent, and starts at the top of the
+            // screen rather than below the menu bar.
+            guard let content = contentFrame(of: current) else {
+                if placedAt == nil, Date() > deadline { return }
+                usleep(4_000)
+                continue
             }
-            guard let target else { continue }
-            // Control Center can move it back as its contents change.
-            if abs(frame.minX - target.x) > 0.5 || abs(frame.minY - target.y) > 0.5 {
-                var value = target
-                if let axValue = AXValueCreate(.cgPoint, &value) {
-                    AXUIElementSetAttributeValue(panel, kAXPositionAttribute as CFString, axValue)
+            let shiftX = min(
+                max(anchor.midX - content.midX, margin - content.minX),
+                screenWidth - margin - content.maxX)
+            let shiftY = top + gap - content.minY
+            if abs(shiftX) > 0.5 || abs(shiftY) > 0.5 {
+                var position = CGPoint(x: frame.minX + shiftX, y: frame.minY + shiftY)
+                if let value = AXValueCreate(.cgPoint, &position) {
+                    AXUIElementSetAttributeValue(current, kAXPositionAttribute as CFString, value)
                 }
             }
-            usleep(100_000)
+            let placed = placedAt ?? Date()
+            placedAt = placed
+            // After it has opened, Control Center can still move it back as
+            // its contents change.
+            usleep(Date().timeIntervalSince(placed) < 0.8 ? 4_000 : 100_000)
         }
     }
 
@@ -191,17 +193,54 @@ enum SystemMenuExtras {
         return frames.dropFirst().reduce(first) { $0.union($1) }
     }
 
-    /// The popover an application shows, found through what has focus in it.
+    /// The popover an application shows.
     private static func popover(of application: AXUIElement) -> AXUIElement? {
+        popoverAtItsWindow(of: application) ?? focusedPopover(of: application)
+    }
+
+    /// A popover is a window of its own, at the status bar's level. Looked up
+    /// at that window's position, it is there as soon as it is drawn; what
+    /// has focus only gets there about half a second later.
+    private static func popoverAtItsWindow(of application: AXUIElement) -> AXUIElement? {
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(application, &pid) == .success,
+            let windows = CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]]
+        else { return nil }
+        let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
+        for window in windows {
+            guard window[kCGWindowOwnerPID as String] as? pid_t == pid,
+                (window[kCGWindowLayer as String] as? Int ?? 0) >= statusLevel,
+                let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                let rect = CGRect(dictionaryRepresentation: bounds)
+            else { continue }
+            var element: AXUIElement?
+            guard
+                AXUIElementCopyElementAtPosition(
+                    application, Float(rect.midX), Float(rect.midY), &element) == .success,
+                let element, let popover = ancestor(of: element, role: "AXPopover")
+            else { continue }
+            return popover
+        }
+        return nil
+    }
+
+    private static func focusedPopover(of application: AXUIElement) -> AXUIElement? {
         var value: AnyObject?
         AXUIElementCopyAttributeValue(
             application, kAXFocusedUIElementAttribute as CFString, &value)
         guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        var element = value as! AXUIElement
-        for _ in 0..<12 {
-            var role: AnyObject?
-            AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
-            if role as? String == "AXPopover" { return element }
+        return ancestor(of: value as! AXUIElement, role: "AXPopover")
+    }
+
+    /// `element` or the nearest element above it with `role`.
+    private static func ancestor(of element: AXUIElement, role: String) -> AXUIElement? {
+        var element = element
+        for _ in 0..<15 {
+            var value: AnyObject?
+            AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value)
+            if value as? String == role { return element }
             var parent: AnyObject?
             guard
                 AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parent)
