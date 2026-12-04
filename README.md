@@ -241,7 +241,7 @@ visibility = "always"             # "always" | "hover" | "click"; until revealed
 max-menus = 8
 show-apple-menu = false           # Apple menu, always shown
 
-[widgets.default.statusitems]     # other apps' menu bar icons behind a chevron (needs Accessibility)
+[widgets.default.statusitems]     # menu bar icons in a tray behind a « chevron (needs Accessibility)
 show-system-items = true
 icon-size = 16
 
