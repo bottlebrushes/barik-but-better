@@ -229,4 +229,17 @@ class IconCache {
         }
         return nil
     }
+
+    func icon(forProcess pid: pid_t) -> NSImage? {
+        guard let bundleURL = NSRunningApplication(processIdentifier: pid)?.bundleURL else {
+            return nil
+        }
+        let key = bundleURL.path as NSString
+        if let cached = cache.object(forKey: key) {
+            return cached
+        }
+        let icon = NSWorkspace.shared.icon(forFile: bundleURL.path)
+        cache.setObject(icon, forKey: key)
+        return icon
+    }
 }

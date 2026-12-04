@@ -5,6 +5,42 @@ private struct ExpandedGroupedApp: Equatable {
     let appName: String
 }
 
+/// How tightly the spaces are drawn. The widget uses the roomiest density
+/// whose row fits the width the bar offers it, e.g. the room left of the notch.
+private struct SpacesDensity {
+    let spaceSpacing: CGFloat
+    let edgePadding: CGFloat
+    let keyFont: Font
+    let keyMinWidth: CGFloat
+    let keyGap: CGFloat
+    let iconSize: CGFloat
+    let iconPadding: CGFloat
+
+    /// The width of one window icon with its hover padding.
+    var iconSlot: CGFloat { iconSize + 2 * iconPadding }
+
+    static let regular = SpacesDensity(
+        spaceSpacing: 8, edgePadding: 10, keyFont: .headline, keyMinWidth: 15, keyGap: 5,
+        iconSize: 21, iconPadding: 2)
+    static let compact = SpacesDensity(
+        spaceSpacing: 4, edgePadding: 6, keyFont: .subheadline.weight(.semibold),
+        keyMinWidth: 12, keyGap: 3, iconSize: 17, iconPadding: 2)
+    static let tight = SpacesDensity(
+        spaceSpacing: 2, edgePadding: 4, keyFont: .caption.weight(.semibold), keyMinWidth: 9,
+        keyGap: 2, iconSize: 14, iconPadding: 1)
+}
+
+private struct SpacesDensityKey: EnvironmentKey {
+    static let defaultValue = SpacesDensity.regular
+}
+
+extension EnvironmentValues {
+    fileprivate var spacesDensity: SpacesDensity {
+        get { self[SpacesDensityKey.self] }
+        set { self[SpacesDensityKey.self] = newValue }
+    }
+}
+
 struct SpacesWidget: View {
     @EnvironmentObject var configProvider: ConfigProvider
     @ObservedObject var viewModel = SpacesViewModel.shared
@@ -22,13 +58,10 @@ struct SpacesWidget: View {
     }
 
     var body: some View {
-        HStack(spacing: foregroundHeight < 30 ? 0 : 8) {
-            ForEach(displayedSpaces) { space in
-                SpaceView(
-                    space: space,
-                    expandedGroupedApp: $expandedGroupedApp
-                )
-            }
+        ViewThatFits(in: .horizontal) {
+            spacesRow(.regular)
+            spacesRow(.compact)
+            spacesRow(.tight)
         }
         .coordinateSpace(.named(SpacesDragModel.coordinateSpace))
         // Drawn over the whole row so the icon isn't clipped once it leaves
@@ -51,6 +84,18 @@ struct SpacesWidget: View {
         .environmentObject(viewModel)
         .environmentObject(dragModel)
         .zIndex(expandedGroupedApp == nil && !dragModel.isDragging ? 0 : 1)
+    }
+
+    private func spacesRow(_ density: SpacesDensity) -> some View {
+        HStack(spacing: foregroundHeight < 30 ? 0 : density.spaceSpacing) {
+            ForEach(displayedSpaces) { space in
+                SpaceView(
+                    space: space,
+                    expandedGroupedApp: $expandedGroupedApp
+                )
+            }
+        }
+        .environment(\.spacesDensity, density)
     }
 }
 
@@ -176,6 +221,7 @@ private struct SpaceView: View {
 
     @ObservedObject var configManager = ConfigManager.shared
     var foregroundHeight: CGFloat { configManager.config.experimental.foreground.resolveHeight() }
+    @Environment(\.spacesDensity) private var density
 
     var showKey: Bool { spaceConfig["show-key"]?.boolValue ?? true }
 
@@ -311,13 +357,13 @@ private struct SpaceView: View {
         let isFocused = space.windows.contains { $0.isFocused } || space.isFocused
 
         HStack(spacing: 0) {
-            Spacer().frame(width: 10)
+            Spacer().frame(width: density.edgePadding)
             if showKey {
                 Text(space.id)
-                    .font(.headline)
-                    .frame(minWidth: 15)
+                    .font(density.keyFont)
+                    .frame(minWidth: density.keyMinWidth)
                     .fixedSize(horizontal: true, vertical: false)
-                Spacer().frame(width: 5)
+                Spacer().frame(width: density.keyGap)
             }
             HStack(spacing: 2) {
                 ForEach(displayItems) { item in
@@ -344,7 +390,7 @@ private struct SpaceView: View {
                     }
                 }
             }
-            Spacer().frame(width: 10)
+            Spacer().frame(width: density.edgePadding)
         }
         .frame(height: 30)
         .background {
@@ -407,6 +453,7 @@ private struct WindowView: View {
     }
 
     @Environment(\.barNotch) private var barNotch
+    @Environment(\.spacesDensity) private var density
     @ObservedObject var configManager = ConfigManager.shared
 
     var showTitle: Bool { windowConfig["show-title"]?.boolValue ?? true }
@@ -428,7 +475,7 @@ private struct WindowView: View {
 
     var body: some View {
         let titleMaxLength = maxLength
-        let size: CGFloat = 21
+        let size = density.iconSize
         let sameAppCount = space.windows.filter { $0.appName == window.appName }
             .count
         let title = sameAppCount > 1 && !alwaysDisplayAppTitleFor.contains { $0 == window.appName } ? window.title : (window.appName ?? "")
@@ -464,7 +511,7 @@ private struct WindowView: View {
                 }
             }
         }
-        .padding(.all, 2)
+        .padding(.all, density.iconPadding)
         .background(isHovered || (!effectiveShowTitle && window.isFocused) ? .selected : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .animation(.smooth, value: isHovered)
@@ -540,7 +587,8 @@ private struct GroupedWindowView: View {
     let preserveCollapsedWidth: Bool
     let onToggle: () -> Void
 
-    private let collapsedWidth: CGFloat = 25
+    @Environment(\.spacesDensity) private var density
+    private var collapsedWidth: CGFloat { density.iconSlot }
 
     @State private var isHovered = false
 
@@ -586,6 +634,7 @@ private struct GroupedWindowView: View {
     private var headerView: some View {
         AccordionStackHeaderView(
             icon: group.icon,
+            width: collapsedWidth,
             appName: group.appName,
             windowCount: group.windows.count,
             isFocused: group.isFocused,
@@ -621,6 +670,7 @@ private struct GroupedWindowView: View {
 
 private struct AccordionStackHeaderView: View {
     let icon: NSImage?
+    let width: CGFloat
     let appName: String
     let windowCount: Int
     let isFocused: Bool
@@ -637,7 +687,7 @@ private struct AccordionStackHeaderView: View {
                     .offset(x: xOffset, y: 0)
             }
         }
-        .frame(width: 25, alignment: .trailing)
+        .frame(width: width, alignment: .trailing)
         .animation(.smooth, value: isHovered)
         .frame(height: 30)
         .contentShape(Rectangle())
@@ -649,12 +699,12 @@ private struct AccordionStackHeaderView: View {
             if let icon {
                 Image(nsImage: icon)
                     .resizable()
-                    .frame(width: 21, height: 21)
+                    .frame(width: width - 4, height: width - 4)
                     .shadow(color: .iconShadow, radius: 2)
             } else {
                 Image(systemName: "questionmark.circle")
                     .resizable()
-                    .frame(width: 21, height: 21)
+                    .frame(width: width - 4, height: width - 4)
             }
         }
     }
@@ -668,7 +718,7 @@ private struct AccordionStackHeaderView: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(headerBorder, lineWidth: 1)
             )
-            .frame(width: 25, height: 30)
+            .frame(width: width, height: 30)
     }
 
     private var headerBackground: Color {

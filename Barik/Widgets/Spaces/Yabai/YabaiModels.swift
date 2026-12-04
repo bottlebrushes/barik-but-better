@@ -13,6 +13,10 @@ struct YabaiWindow: WindowModel {
     let isVisible: Bool
     let isMinimized: Bool
     let spaceId: Int
+    /// False for a window its app closed but keeps alive (WhatsApp,
+    /// Bitwarden): yabai still lists it, but it cannot be focused.
+    let hasAXReference: Bool
+    let pid: pid_t?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -26,6 +30,8 @@ struct YabaiWindow: WindowModel {
         case isSticky = "is-sticky"
         case isVisible = "is-visible"
         case isMinimized = "is-minimized"
+        case hasAXReference = "has-ax-reference"
+        case pid
     }
 
     init(from decoder: Decoder) throws {
@@ -44,8 +50,13 @@ struct YabaiWindow: WindowModel {
         isSticky = try container.decode(Bool.self, forKey: .isSticky)
         isVisible = try container.decode(Bool.self, forKey: .isVisible)
         isMinimized = try container.decode(Bool.self, forKey: .isMinimized)
-        if let name = appName {
-            appIcon = IconCache.shared.icon(for: name)
+        hasAXReference =
+            try container.decodeIfPresent(Bool.self, forKey: .hasAXReference) ?? true
+        pid = try container.decodeIfPresent(pid_t.self, forKey: .pid)
+        // yabai's app name can differ from the app's localized name (WhatsApp's
+        // carries a left-to-right mark), so find the icon by process.
+        if let pid {
+            appIcon = IconCache.shared.icon(forProcess: pid)
         }
     }
 }

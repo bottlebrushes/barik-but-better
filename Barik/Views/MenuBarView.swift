@@ -118,7 +118,9 @@ struct MenuBarView: View {
             MenuBarItemRole(kind: .notch)
         case "divider":
             MenuBarItemRole(kind: .widget)
-        case "default.spaces", "system-banner":
+        case "default.spaces":
+            MenuBarItemRole(kind: .widget, pinned: true, compressible: true)
+        case "system-banner":
             MenuBarItemRole(kind: .widget, pinned: true)
         default:
             MenuBarItemRole(kind: .widget, overflowID: item.instanceID)
