@@ -98,15 +98,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// bar hides.
     private func updateMenuBarPanelPosition(animated: Bool) {
         guard let panel = menuBarPanel, let screen = NSScreen.main else { return }
-        var frame = screen.frame
+        let barHeight = ConfigManager.shared.config.experimental.foreground.resolveHeight()
+        var offset: CGFloat = 0
         if menuBarRevealMonitor?.isMenuBarVisible == true {
             let notchHeight = screen.safeAreaInsets.top
             let menuBarHeight = notchHeight > 0 ? notchHeight : NSStatusBar.system.thickness
             // Widgets are 30 pt tall, centered in the bar.
-            let barHeight = ConfigManager.shared.config.experimental.foreground.resolveHeight()
-            let widgetTop = (barHeight - 30) / 2
-            frame.origin.y -= max(0, menuBarHeight + 4 - widgetTop)
+            offset = max(0, menuBarHeight + 4 - (barHeight - 30) / 2)
         }
+        // The panel is only as tall as the bar (MenuBarView's own height): a
+        // taller panel centers the bar vertically, mid-screen.
+        let height = max(barHeight, 1)
+        let frame = NSRect(
+            x: screen.frame.minX, y: screen.frame.maxY - height - offset,
+            width: screen.frame.width, height: height)
         guard panel.frame != frame else { return }
         guard animated else {
             panel.setFrame(frame, display: true)
