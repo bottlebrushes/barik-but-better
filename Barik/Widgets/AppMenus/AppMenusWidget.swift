@@ -115,12 +115,20 @@ struct AppMenusWidget: View {
     /// without a pill, however far the bar is inset.
     private var appleLogo: some View {
         title(id: "apple") {
-            Image(systemName: "apple.logo")
-                .font(.system(size: 18))
+            // As an image rather than text, so the glyph's own bounds (not
+            // the text line's) are what gets centered with the other icons.
+            Image(nsImage: Self.appleLogoImage)
+                .renderingMode(.template)
         }
         .frame(width: Self.systemAppleMenuWidth)
         .padding(.leading, Self.systemAppleMenuX - widgetMinX)
     }
+
+    /// 16.4 pt matches the system menu bar's Apple logo, measured on screen.
+    private static let appleLogoImage: NSImage = {
+        let symbol = NSImage(systemSymbolName: "apple.logo", accessibilityDescription: "Apple")!
+        return symbol.withSymbolConfiguration(.init(pointSize: 16.4, weight: .regular)) ?? symbol
+    }()
 
     @ViewBuilder
     private var applicationPart: some View {
