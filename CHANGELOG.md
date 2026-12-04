@@ -5,7 +5,7 @@
 - Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; pointing at a notification banner brings it above the bar so its close button works
 - Spaces: windows hidden instead of closed no longer stay in the bar; drag a window icon onto another space to move it, or a space onto another to swap them; `space.show-empty`
 - Spaces (yabai): the bar keeps following focus changes and windows moving between spaces after the widget list changes; Barik registers its own yabai signals, so no yabairc lines are needed
-- Spaces: the row draws smaller (two steps) instead of running under the notch when there are more spaces or windows than fit; windows an app closed but kept alive (WhatsApp, Bitwarden) no longer show as unclickable icons; app icons are found by process, fixing the question mark for WhatsApp
+- Spaces: the row draws smaller (two steps) instead of running under the notch when there are more spaces or windows than fit; windows an app closed but kept alive (Bitwarden) no longer show on any space; windows yabai can't focus (WhatsApp's) bring their app forward when clicked; app icons are found by process, fixing the question mark for WhatsApp
 - Notch-aware layout: `notch` item, and widgets that don't fit move into a `+N` pill
 - Now Playing shows any player (including browsers) when `media-control` is installed, with seeking from the popup
 - Script widgets (`script.<name>`), `scripts/barik` CLI, and Zen Mode
