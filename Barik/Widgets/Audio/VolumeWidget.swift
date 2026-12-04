@@ -57,7 +57,7 @@ struct VolumeWidget: View {
                 }
             }
             if opensSystemPanel {
-                SystemMenuExtras.open([.sound, .controlCenter], fallback: showPopup)
+                SystemMenuExtras.open([.sound, .controlCenter], under: rect, fallback: showPopup)
             } else {
                 showPopup()
             }

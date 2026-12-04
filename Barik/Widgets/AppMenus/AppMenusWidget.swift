@@ -28,6 +28,11 @@ struct AppMenusWidget: View {
     @ObservedObject private var manager = AppMenusManager.shared
     @ObservedObject private var permission = AccessibilityPermission.shared
     @State private var isHovered = false
+    /// Under `hover`, the pointer is over the Apple logo (or the collapsed
+    /// widget) or over the menus that fade in after it.
+    @State private var isLogoHovered = false
+    @State private var areMenusHovered = false
+    @State private var hoverEnd: DispatchWorkItem?
     @State private var isExpanded = false
     /// The widget's left edge on screen, to line the Apple logo up with the
     /// system menu bar's.
@@ -76,6 +81,13 @@ struct AppMenusWidget: View {
         !(collapsed && visibility == .hover && showsAppleLogo)
     }
 
+    /// Under `hover` with the Apple logo, the app's name and menus fade in
+    /// over whatever follows the logo (the spaces fade out under them), the
+    /// way Control Center's panels fade, rather than pushing it aside.
+    private var overlaysMenus: Bool { visibility == .hover && showsAppleLogo }
+
+    private static let fade = Animation.easeInOut(duration: 0.2)
+
     var body: some View {
         HStack(spacing: 0) {
             if !permission.isTrusted {
@@ -85,15 +97,9 @@ struct AppMenusWidget: View {
                 if showsAppleLogo {
                     appleLogo
                 }
-                if showsApplicationPart {
-                    HStack(spacing: 0) { applicationPart }
-                        .experimentalConfiguration(horizontalPadding: 5, cornerRadius: 15)
-                        .padding(
-                            .leading,
-                            showsAppleLogo
-                                ? Self.appleLogoGlyphMaxX + Self.appleLogoGap
-                                    - (Self.systemAppleMenuX + Self.systemAppleMenuWidth)
-                                : 0)
+                if showsApplicationPart && !overlaysMenus {
+                    applicationPill(collapsed: collapsed)
+                        .padding(.leading, showsAppleLogo ? logoGapPadding : 0)
                 }
             }
         }
@@ -102,9 +108,25 @@ struct AppMenusWidget: View {
         }
         .frame(maxHeight: .infinity)
         .background(.black.opacity(0.001))
-        .onHover { hovering in
-            guard visibility == .hover else { return }
-            withAnimation(.smooth(duration: 0.15)) { isHovered = hovering }
+        // Only the logo (or the collapsed widget) reveals the menus, so this
+        // goes before the overlay that draws them.
+        .onHover { setHovered($0, overMenus: false) }
+        .overlay(alignment: .leading) {
+            if permission.isTrusted && overlaysMenus {
+                // Drawn expanded even while fading out, so its contents
+                // don't change under the fade.
+                applicationPill(collapsed: false)
+                    .padding(.leading, Self.appleLogoGlyphMaxX + Self.appleLogoGap - widgetMinX)
+                    .fixedSize()
+                    .opacity(showsMenus ? 1 : 0)
+                    .allowsHitTesting(showsMenus)
+                    // Keeps the menus up once shown, but never reveals them:
+                    // the hidden menus lie over the spaces.
+                    .onHover { hovering in
+                        guard !hovering || showsMenus else { return }
+                        setHovered(hovering, overMenus: true)
+                    }
+            }
         }
         .animation(.smooth(duration: 0.15), value: manager.menus)
         .onAppear {
@@ -146,8 +168,37 @@ struct AppMenusWidget: View {
         return symbol.withSymbolConfiguration(.init(pointSize: 16.4, weight: .regular)) ?? symbol
     }()
 
+    /// From the Apple logo's slot to the application name's pill, so the pill
+    /// starts a fixed gap after the logo's glyph.
+    private var logoGapPadding: CGFloat {
+        Self.appleLogoGlyphMaxX + Self.appleLogoGap
+            - (Self.systemAppleMenuX + Self.systemAppleMenuWidth)
+    }
+
+    private func applicationPill(collapsed: Bool) -> some View {
+        HStack(spacing: 0) { applicationPart(collapsed: collapsed) }
+            .experimentalConfiguration(horizontalPadding: 5, cornerRadius: 15)
+    }
+
+    /// Under `hover`, the menus stay up while the pointer is on the logo or on
+    /// them, and for a moment after it leaves, so crossing the gap between
+    /// the two doesn't close them.
+    private func setHovered(_ hovering: Bool, overMenus: Bool) {
+        guard visibility == .hover else { return }
+        if overMenus { areMenusHovered = hovering } else { isLogoHovered = hovering }
+        hoverEnd?.cancel()
+        hoverEnd = nil
+        if isLogoHovered || areMenusHovered {
+            withAnimation(Self.fade) { isHovered = true }
+            return
+        }
+        let end = DispatchWorkItem { withAnimation(Self.fade) { isHovered = false } }
+        hoverEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: end)
+    }
+
     @ViewBuilder
-    private var applicationPart: some View {
+    private func applicationPart(collapsed: Bool) -> some View {
         if collapsed, let icon = NSRunningApplication(processIdentifier: manager.pid)?.icon {
             // Collapsed: the front app's icon stands in for its name and
             // menus until the pointer reaches it.
@@ -167,7 +218,7 @@ struct AppMenusWidget: View {
                 .padding(.horizontal, 7)
         }
 
-        if showsMenus {
+        if !collapsed {
             ForEach(visibleMenus) { menu in
                 title(id: menu.id) {
                     Text(menu.title).font(.system(size: 13))

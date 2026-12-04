@@ -4,8 +4,9 @@ import SwiftUI
 /// it, like macOS's own hidden menu bar items.
 ///
 /// Pinned items stay in the bar all the time. Clicking an item opens its real
-/// menu. Right-click an item to pin or hide it, or the chevron to bring hidden
-/// items back.
+/// menu. Drag an item from the tray up into the bar to pin it, and down out of
+/// the bar or onto the chevron to put it back; right-click an item to do the
+/// same or hide it, or the chevron to bring hidden items back.
 struct StatusItemsWidget: View {
     @EnvironmentObject var configProvider: ConfigProvider
     var config: ConfigData { configProvider.config }
@@ -16,6 +17,9 @@ struct StatusItemsWidget: View {
     @ObservedObject private var manager = StatusItemsManager.shared
     @ObservedObject private var permission = AccessibilityPermission.shared
     @State private var rect: CGRect = .zero
+    /// The pinned item being dragged, and how far.
+    @State private var draggedID: String?
+    @State private var dragOffset: CGSize = .zero
 
     private var shownItems: [StatusItem] {
         manager.items.filter {
@@ -48,7 +52,8 @@ struct StatusItemsWidget: View {
     }
 
     private func itemView(_ item: StatusItem) -> some View {
-        StatusItemIconView(item: item, size: iconSize)
+        let isDragged = draggedID == item.id
+        return StatusItemIconView(item: item, size: iconSize)
             .help(item.detail)
             .contentShape(Rectangle())
             .background(
@@ -61,8 +66,37 @@ struct StatusItemsWidget: View {
                 }
             )
             .onDisappear { manager.itemFrames[item.id] = nil }
+            .offset(isDragged ? dragOffset : .zero)
+            .opacity(isDragged ? 0.7 : 1)
+            .zIndex(isDragged ? 1 : 0)
             .onTapGesture { manager.press(item) }
+            .gesture(unpinGesture(item))
+            .contextMenu {
+                Button("Move to Tray") { manager.setPinned(false, item.id) }
+                Button("Hide") { manager.setHidden(true, item.id) }
+            }
             .transition(.blurReplace)
+    }
+
+    /// Dropped below the bar or onto the chevron, a pinned item goes back to
+    /// the tray; anywhere else it springs back.
+    private func unpinGesture(_ item: StatusItem) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+            .onChanged { value in
+                draggedID = item.id
+                dragOffset = value.translation
+            }
+            .onEnded { value in
+                let onChevron =
+                    manager.chevronFrame?.insetBy(dx: -6, dy: 0).contains(value.location) ?? false
+                if value.location.y > rect.maxY + 6 || onChevron {
+                    manager.setPinned(false, item.id)
+                }
+                withAnimation(.smooth(duration: 0.2)) {
+                    draggedID = nil
+                    dragOffset = .zero
+                }
+            }
     }
 
     private var chevron: some View {
@@ -152,25 +186,44 @@ private struct StatusItemTrayButton: View {
 
     @ObservedObject private var manager = StatusItemsManager.shared
     @State private var isHovered = false
+    @State private var dragOffset: CGSize = .zero
 
     var body: some View {
         StatusItemIconView(item: item, size: iconSize)
             .frame(width: iconSize + 14, height: iconSize + 14)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(isHovered ? 0.18 : 0))
+                    .fill(Color.white.opacity(isHovered && dragOffset == .zero ? 0.18 : 0))
             )
             .contentShape(Rectangle())
             .help(item.detail)
             .onHover { isHovered = $0 }
+            .offset(dragOffset)
+            .zIndex(dragOffset == .zero ? 0 : 1)
             .onTapGesture {
                 // Close the tray first so the item's menu keeps focus.
                 MenuBarPopup.hide(restoringFocus: true)
                 manager.press(item)
             }
+            .gesture(pinGesture)
             .contextMenu {
                 Button("Pin to Bar") { manager.setPinned(true, item.id) }
                 Button("Hide") { manager.setHidden(true, item.id) }
+            }
+    }
+
+    /// Dropped on the bar, the item is pinned there; anywhere else it springs
+    /// back. The tray's window spans the screen with the bar's origin, so
+    /// global coordinates are the bar's.
+    private var pinGesture: some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+            .onChanged { dragOffset = $0.translation }
+            .onEnded { value in
+                let barHeight = ConfigManager.shared.config.experimental.foreground.resolveHeight()
+                if value.location.y <= barHeight {
+                    manager.setPinned(true, item.id)
+                }
+                withAnimation(.smooth(duration: 0.2)) { dragOffset = .zero }
             }
     }
 }

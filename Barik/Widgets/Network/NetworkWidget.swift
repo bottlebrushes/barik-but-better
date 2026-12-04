@@ -36,7 +36,7 @@ struct NetworkWidget: View {
             let rect = rect
             let showPopup = { MenuBarPopup.show(rect: rect, id: "network") { NetworkPopup() } }
             if opensSystemPanel {
-                SystemMenuExtras.open([.wifi], fallback: showPopup)
+                SystemMenuExtras.open([.wifi], under: rect, fallback: showPopup)
             } else {
                 showPopup()
             }
