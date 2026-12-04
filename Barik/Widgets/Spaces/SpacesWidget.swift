@@ -48,6 +48,9 @@ extension EnvironmentValues {
 }
 
 struct SpacesWidget: View {
+    /// The gap between spaces at full size, also kept from the Apple logo.
+    static let spacing: CGFloat = 8
+
     @EnvironmentObject var configProvider: ConfigProvider
     @ObservedObject var viewModel = SpacesViewModel.shared
     @StateObject private var dragModel = SpacesDragModel()
@@ -56,6 +59,8 @@ struct SpacesWidget: View {
     @ObservedObject var configManager = ConfigManager.shared
     /// Revealed application menus take the spaces' room on the left.
     @ObservedObject private var appMenus = AppMenusManager.shared
+    /// Where the bar placed this widget on screen.
+    @State private var placedMinX: CGFloat = 0
     var foregroundHeight: CGFloat { configManager.config.experimental.foreground.resolveHeight() }
 
     var spaceConfig: ConfigData { configProvider.config["space"]?.dictionaryValue ?? [:] }
@@ -96,6 +101,17 @@ struct SpacesWidget: View {
         .opacity(appMenus.areMenusRevealed ? 0 : 1)
         .allowsHitTesting(!appMenus.areMenusRevealed)
         .animation(.smooth(duration: 0.2), value: appMenus.areMenusRevealed)
+        // After the Apple logo, start one space-gap from its glyph, as the
+        // spaces are from each other, rather than a widget gap from its slot.
+        .padding(.leading, leadingAdjustment)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: {
+            placedMinX = $0
+        }
+    }
+
+    private var leadingAdjustment: CGFloat {
+        guard appMenus.isAppleLogoShown, placedMinX > 0 else { return 0 }
+        return min(0, AppMenusWidget.appleLogoGlyphMaxX + Self.spacing - placedMinX)
     }
 
     private func spacesRow(_ density: SpacesDensity) -> some View {
