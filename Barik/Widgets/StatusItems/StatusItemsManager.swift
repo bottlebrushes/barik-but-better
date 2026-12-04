@@ -95,12 +95,13 @@ final class StatusItemsManager: NSObject, ObservableObject {
     /// in the system menu bar would, without showing the system menu bar, and
     /// with a popover moved under `anchor` (in screen coordinates from the top
     /// left). An element that has gone stale, because its application rebuilt
-    /// the item, is looked up again once.
+    /// the item, is looked up again once. `onClose` runs on the main thread
+    /// once the item's popover or menu has closed.
     ///
     /// Off the main thread and off the read queue: the press does not return
     /// until the owner has handled it, which for a menu can be until it closes.
-    func press(_ item: StatusItem, under anchor: CGRect) {
-        SystemMenuExtras.holdStatusItemPopup(pid: item.pid, under: anchor)
+    func press(_ item: StatusItem, under anchor: CGRect, onClose: (() -> Void)? = nil) {
+        SystemMenuExtras.holdStatusItemPopup(pid: item.pid, under: anchor, onClose: onClose)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard item.element.perform(kAXPressAction) == .invalidUIElement else { return }
             DispatchQueue.main.async {
