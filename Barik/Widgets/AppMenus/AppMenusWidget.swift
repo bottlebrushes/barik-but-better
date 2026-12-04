@@ -64,7 +64,21 @@ struct AppMenusWidget: View {
                     }
                 }
 
-                if let applicationMenu {
+                let collapsed = visibility != .always && !showsMenus
+                if collapsed, visibility == .hover, showAppleMenu, manager.appleMenu != nil {
+                    // The Apple logo alone stands in until the pointer
+                    // reaches it.
+                } else if collapsed,
+                    let icon = NSRunningApplication(processIdentifier: manager.pid)?.icon
+                {
+                    // Collapsed: the front app's icon stands in for its
+                    // name and menus until the pointer reaches it.
+                    title(id: applicationMenu?.id ?? "application", action: openApplicationMenu) {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .frame(width: 18, height: 18)
+                    }
+                } else if let applicationMenu {
                     title(id: applicationMenu.id, action: openApplicationMenu) {
                         Text(applicationMenu.title).font(.headline)
                     }
@@ -104,6 +118,9 @@ struct AppMenusWidget: View {
         }
         .onChange(of: manager.pid) { _, _ in
             isExpanded = false
+        }
+        .onChange(of: showsMenus, initial: true) { _, shown in
+            manager.areMenusRevealed = visibility != .always && shown
         }
         .onReceive(manager.menuSessionEnded) {
             if visibility == .click {

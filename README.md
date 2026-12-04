@@ -203,6 +203,11 @@ max-title-length = 30
 [widgets.default.time]
 label = "LON"                     # dimmed text before the time, for a second clock with time-zone
 # show-events = false             # overrides calendar.show-events for this widget
+click-action = "calendar"         # "calendar" | "notification-center"
+
+[keybinds.notifications]         # what "notification-center" presses (needs Accessibility):
+keyCode = 45                      # assign the same shortcut to Show Notification Center in
+flags = ["ctrl", "opt"]           # System Settings → Keyboard → Keyboard Shortcuts → Mission Control
 
 [widgets.default.time.calendar]
 events-inline = false             # next event left of the clock; click joins its meeting
@@ -231,9 +236,10 @@ layout = "stacked"                # "stacked" | "inline"
 update-interval = 2
 
 [widgets.default.appmenus]        # front app's menus (needs Accessibility)
-visibility = "always"             # "always" | "hover" | "click"
+visibility = "always"             # "always" | "hover" | "click"; until revealed, hover shows just the
+                                  # Apple logo (or the app's icon), click the app's icon; spaces step aside
 max-menus = 8
-show-apple-menu = false
+show-apple-menu = false           # Apple menu, always shown
 
 [widgets.default.statusitems]     # other apps' menu bar icons behind a chevron (needs Accessibility)
 show-system-items = true

@@ -54,6 +54,8 @@ struct SpacesWidget: View {
     @State private var expandedGroupedApp: ExpandedGroupedApp?
 
     @ObservedObject var configManager = ConfigManager.shared
+    /// Revealed application menus take the spaces' room on the left.
+    @ObservedObject private var appMenus = AppMenusManager.shared
     var foregroundHeight: CGFloat { configManager.config.experimental.foreground.resolveHeight() }
 
     var spaceConfig: ConfigData { configProvider.config["space"]?.dictionaryValue ?? [:] }
@@ -90,6 +92,10 @@ struct SpacesWidget: View {
         .environmentObject(viewModel)
         .environmentObject(dragModel)
         .zIndex(expandedGroupedApp == nil && !dragModel.isDragging ? 0 : 1)
+        .frame(width: appMenus.areMenusRevealed ? 0 : nil, alignment: .trailing)
+        .opacity(appMenus.areMenusRevealed ? 0 : 1)
+        .allowsHitTesting(!appMenus.areMenusRevealed)
+        .animation(.smooth(duration: 0.2), value: appMenus.areMenusRevealed)
     }
 
     private func spacesRow(_ density: SpacesDensity) -> some View {

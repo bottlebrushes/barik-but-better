@@ -279,7 +279,10 @@ final class ConfigManager: ObservableObject {
             let currentText = try String(contentsOfFile: path, encoding: .utf8)
             let updatedText = replaceDisplayedArray(in: currentText, with: items)
             suppressNextReload = true
-            try updatedText.write(toFile: path, atomically: true, encoding: .utf8)
+            // In place, like the other updates: an atomic write replaces the
+            // file, which turns a symlinked config (dotfiles) into a copy and
+            // leaves the file watcher on the old, deleted file.
+            try updatedText.write(toFile: path, atomically: false, encoding: .utf8)
             DispatchQueue.main.async {
                 self.parseConfigFile(at: path)
             }
