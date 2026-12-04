@@ -145,6 +145,7 @@ view-variant = "horizontal"
 show-percentage = true
 warning-level = 30
 critical-level = 10
+click-action = "popup"            # "popup" | "system": macOS's own panel (also network, volume)
 
 [widgets.default.time]
 format = "E d, J:mm"
@@ -194,6 +195,7 @@ show-percentage = false
 scroll-enabled = true             # scroll over the widget to change volume
 scroll-step = 5
 show-input-devices = true
+click-action = "popup"            # "system": macOS's Sound panel, or Control Center without one
 
 [widgets.default.nextmeeting]     # next or current meeting with a Join button
 only-meetings = true              # only events with a Meet/Zoom/Teams/Webex link

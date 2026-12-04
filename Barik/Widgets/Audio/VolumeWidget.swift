@@ -11,6 +11,9 @@ struct VolumeWidget: View {
     /// Volume change per scroll-wheel notch, in percent.
     var scrollStep: Int { max(config["scroll-step"]?.intValue ?? 5, 1) }
     var showInputDevices: Bool { config["show-input-devices"]?.boolValue ?? true }
+    /// `click-action = "system"` opens macOS's own Sound panel, or Control
+    /// Center when Sound isn't in the menu bar.
+    var opensSystemPanel: Bool { config["click-action"]?.stringValue == "system" }
 
     @ObservedObject private var audioManager = AudioManager.shared
     @State private var rect: CGRect = .zero
@@ -46,9 +49,17 @@ struct VolumeWidget: View {
         .background(.black.opacity(0.001))
         .background(ScrollWheelReader(onScroll: handleScroll))
         .onTapGesture {
+            let rect = rect
             let showInputDevices = showInputDevices
-            MenuBarPopup.show(rect: rect, id: "volume") {
-                VolumePopup(showInputDevices: showInputDevices)
+            let showPopup = {
+                MenuBarPopup.show(rect: rect, id: "volume") {
+                    VolumePopup(showInputDevices: showInputDevices)
+                }
+            }
+            if opensSystemPanel {
+                SystemMenuExtras.open([.sound, .controlCenter], fallback: showPopup)
+            } else {
+                showPopup()
             }
         }
     }
