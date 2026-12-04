@@ -120,7 +120,9 @@ struct MenuBarView: View {
             MenuBarItemRole(kind: .widget)
         case "default.spaces":
             MenuBarItemRole(kind: .widget, pinned: true, compressible: true)
-        case "system-banner":
+        // The app menus hand over to the spaces rather than overflow: their
+        // titles only show while the spaces step aside.
+        case "system-banner", "default.appmenus":
             MenuBarItemRole(kind: .widget, pinned: true)
         default:
             MenuBarItemRole(kind: .widget, overflowID: item.instanceID)

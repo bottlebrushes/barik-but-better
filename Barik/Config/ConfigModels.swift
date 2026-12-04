@@ -326,9 +326,11 @@ struct NotificationConfig: Decodable {
     let keyCode: CGKeyCode
     var flags: CGEventFlags
     
+    /// Control-Option-N, the same default as a `[keybinds.notifications]`
+    /// table without `flags`.
     init() {
         keyCode = 45  // 'n' key
-        flags = [.maskCommand, .maskAlternate] // Cmd and Opt
+        flags = [.maskControl, .maskAlternate]
     }
     
     init(from decoder: Decoder) throws {

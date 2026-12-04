@@ -14,6 +14,9 @@ final class AppMenusManager: ObservableObject {
     @Published private(set) var menus: [AppMenuTitle] = []
     /// The title whose menu is popped up, highlighted like the system's own.
     @Published var openMenuID: String?
+    /// Whether a `hover` or `click` widget is showing its menu titles; the
+    /// spaces widget steps aside meanwhile so the titles have the room.
+    @Published var areMenusRevealed = false
 
     /// Fires when a run of popped-up menus ends, however it ended.
     let menuSessionEnded = PassthroughSubject<Void, Never>()
