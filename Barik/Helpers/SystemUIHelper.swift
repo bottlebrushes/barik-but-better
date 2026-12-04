@@ -3,28 +3,39 @@ import Foundation
 
 /// Helper for triggering macOS system UI elements
 final class SystemUIHelper {
-    /// Opens the macOS Notification Center by simulating the configured keypress
+    /// Opens the macOS Notification Center by pressing its shortcut: Globe-N
+    /// (fn-N) unless `[keybinds.notifications]` names another. Pressing the
+    /// system clock through Accessibility only flashes it open: Notification
+    /// Center closes again when that press's menu session ends.
     static func openNotificationCenter() {
-        // Check for accessibility permissions first
         guard checkAccessibilityPermissions() else {
             print("Accessibility permissions not granted")
             return
         }
-        
-        let keyCode: CGKeyCode = ConfigManager.shared.config.keybinds.notifications.keyCode
-        let flags: CGEventFlags = ConfigManager.shared.config.keybinds.notifications.flags
-        
-        // Create and post key down event
-        if let keyDown = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) {
-            keyDown.flags = flags
-            keyDown.post(tap: .cghidEventTap)
+        let keybind = ConfigManager.shared.config.keybinds.notifications
+        DispatchQueue.global(qos: .userInitiated).async {
+            press(keyCode: keybind.keyCode, flags: keybind.flags)
         }
-        
-        // Create and post key up event
-        if let keyUp = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) {
-            keyUp.flags = flags
-            keyUp.post(tap: .cghidEventTap)
+    }
+
+    /// Presses a shortcut as a keyboard would, with the Globe (fn) key itself
+    /// held around it when the shortcut uses it, since Globe shortcuts are
+    /// matched on that key's own events.
+    private static func press(keyCode: CGKeyCode, flags: CGEventFlags) {
+        let globeKey: CGKeyCode = 63
+        let usesGlobe = flags.contains(.maskSecondaryFn)
+        let source = CGEventSource(stateID: .hidSystemState)
+        func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
+            else { return }
+            event.flags = flags
+            event.post(tap: .cghidEventTap)
+            usleep(20_000)
         }
+        if usesGlobe { post(globeKey, down: true, flags: .maskSecondaryFn) }
+        post(keyCode, down: true, flags: flags)
+        post(keyCode, down: false, flags: flags)
+        if usesGlobe { post(globeKey, down: false, flags: []) }
     }
     
     /// Opens the macOS Weather menu bar dropdown

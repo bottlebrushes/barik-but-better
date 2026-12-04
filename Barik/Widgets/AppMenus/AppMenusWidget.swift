@@ -36,11 +36,13 @@ struct AppMenusWidget: View {
     /// Where the system menu bar draws the Apple menu: 34 pt wide from x 10.
     private static let systemAppleMenuX: CGFloat = 10
     private static let systemAppleMenuWidth: CGFloat = 34
-    /// The right edge of the Apple logo's glyph on screen. Whatever follows
-    /// the logo keeps the spaces' own spacing from it.
+    /// The right edge of the Apple logo's glyph on screen.
     static var appleLogoGlyphMaxX: CGFloat {
         systemAppleMenuX + (systemAppleMenuWidth + appleLogoImage.size.width) / 2
     }
+    /// Between the logo's glyph and whatever follows it (the spaces, or the
+    /// app menus once revealed).
+    static let appleLogoGap: CGFloat = 14
 
     private static let overflowID = "overflow"
 
@@ -86,11 +88,10 @@ struct AppMenusWidget: View {
                 if showsApplicationPart {
                     HStack(spacing: 0) { applicationPart }
                         .experimentalConfiguration(horizontalPadding: 5, cornerRadius: 15)
-                        // The spaces' spacing from the logo's glyph.
                         .padding(
                             .leading,
                             showsAppleLogo
-                                ? Self.appleLogoGlyphMaxX + SpacesWidget.spacing
+                                ? Self.appleLogoGlyphMaxX + Self.appleLogoGap
                                     - (Self.systemAppleMenuX + Self.systemAppleMenuWidth)
                                 : 0)
                 }

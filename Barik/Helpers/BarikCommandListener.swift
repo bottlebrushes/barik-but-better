@@ -10,6 +10,7 @@ final class BarikCommandListener: NSObject {
     static let reload = Notification.Name("com.barik.reload")
     /// Object: "on", "off" or "toggle".
     static let zen = Notification.Name("com.barik.zen")
+    static let notificationCenter = Notification.Name("com.barik.notification-center")
 
     func start() {
         let center = DistributedNotificationCenter.default()
@@ -22,6 +23,10 @@ final class BarikCommandListener: NSObject {
         center.addObserver(
             self, selector: #selector(didReceiveZen(_:)),
             name: Self.zen, object: nil, suspensionBehavior: .deliverImmediately)
+        center.addObserver(
+            self, selector: #selector(didReceiveNotificationCenter(_:)),
+            name: Self.notificationCenter, object: nil,
+            suspensionBehavior: .deliverImmediately)
     }
 
     @objc private func didReceiveTrigger(_ notification: Notification) {
@@ -39,5 +44,9 @@ final class BarikCommandListener: NSObject {
         case "off": ZenMode.shared.set(false)
         default: ZenMode.shared.toggle()
         }
+    }
+
+    @objc private func didReceiveNotificationCenter(_ notification: Notification) {
+        SystemUIHelper.openNotificationCenter()
     }
 }

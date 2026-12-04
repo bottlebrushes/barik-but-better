@@ -100,7 +100,8 @@ struct StatusItemsWidget: View {
     }
 }
 
-/// The status items that are neither pinned nor hidden, in a grid.
+/// The status items that are neither pinned nor hidden, in rows of up to
+/// eight, sized to fit them.
 private struct StatusItemsTray: View {
     let iconSize: CGFloat
     let showSystemItems: Bool
@@ -116,27 +117,32 @@ private struct StatusItemsTray: View {
         }
     }
 
+    private var rows: [[StatusItem]] {
+        stride(from: 0, to: items.count, by: Self.columns).map {
+            Array(items[$0..<min($0 + Self.columns, items.count)])
+        }
+    }
+
     var body: some View {
         Group {
             if items.isEmpty {
                 Text("No menu bar items")
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             } else {
-                LazyVGrid(
-                    columns: Array(
-                        repeating: GridItem(.fixed(iconSize + 12), spacing: 6),
-                        count: min(items.count, Self.columns)),
-                    spacing: 10
-                ) {
-                    ForEach(items) { item in
-                        StatusItemTrayButton(item: item, iconSize: iconSize)
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(rows.indices, id: \.self) { index in
+                        HStack(spacing: 4) {
+                            ForEach(rows[index]) { item in
+                                StatusItemTrayButton(item: item, iconSize: iconSize)
+                            }
+                        }
                     }
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .foregroundStyle(.white)
+        .padding(10)
+        .fixedSize()
     }
 }
 
@@ -149,10 +155,10 @@ private struct StatusItemTrayButton: View {
 
     var body: some View {
         StatusItemIconView(item: item, size: iconSize)
-            .frame(width: iconSize + 12, height: iconSize + 12)
+            .frame(width: iconSize + 14, height: iconSize + 14)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.white.opacity(isHovered ? 0.15 : 0))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.white.opacity(isHovered ? 0.18 : 0))
             )
             .contentShape(Rectangle())
             .help(item.detail)
@@ -182,8 +188,10 @@ private struct StatusItemIconView: View {
                 .font(.system(size: size * 0.85))
                 .frame(width: size, height: size)
         } else if let icon = StatusItemIcons.applicationIcon(for: item) {
+            // Grayscale, like the system menu bar's monochrome items.
             Image(nsImage: icon)
                 .resizable()
+                .grayscale(1)
                 .frame(width: size, height: size)
         } else {
             Image(systemName: "app.dashed")

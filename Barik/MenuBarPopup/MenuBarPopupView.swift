@@ -40,8 +40,7 @@ struct MenuBarPopupView<Content: View>: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             content
-                .background(Color.black)
-                .cornerRadius(((1.0 - animationValue) * 1) + 40)
+                .modifier(PopupSurface(cornerRadius: ((1.0 - animationValue) * 1) + 40))
                 .shadow(radius: 30)
                 .blur(radius: (1.0 - (0.1 + 0.9 * animationValue)) * 20)
                 .scaleEffect(x: 0.2 + 0.8 * animationValue, y: animationValue, anchor: .top)
@@ -172,4 +171,20 @@ extension Notification.Name {
     static let willShowWindow = Notification.Name("willShowWindow")
     static let willHideWindow = Notification.Name("willHideWindow")
     static let willChangeContent = Notification.Name("willChangeContent")
+}
+
+/// The popup's bubble: Liquid Glass from macOS 26, a black card before.
+private struct PopupSurface: ViewModifier {
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(
+                .regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        } else {
+            content
+                .background(Color.black)
+                .cornerRadius(cornerRadius)
+        }
+    }
 }

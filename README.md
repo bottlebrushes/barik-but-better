@@ -205,9 +205,9 @@ label = "LON"                     # dimmed text before the time, for a second cl
 # show-events = false             # overrides calendar.show-events for this widget
 click-action = "calendar"         # "calendar" | "notification-center"
 
-[keybinds.notifications]         # what "notification-center" presses (needs Accessibility):
-keyCode = 45                      # assign the same shortcut to Show Notification Center in
-flags = ["ctrl", "opt"]           # System Settings → Keyboard → Keyboard Shortcuts → Mission Control
+[keybinds.notifications]         # what "notification-center" presses (needs Accessibility);
+keyCode = 45                      # defaults to Globe-N (fn-N), macOS's own shortcut
+flags = ["fn"]                    # "fn" | "cmd" | "opt" | "ctrl" | "shift"
 
 [widgets.default.time.calendar]
 events-inline = false             # next event left of the clock; click joins its meeting

@@ -4,6 +4,7 @@
 #   barik trigger <event>   re-run script widgets that list <event> in `events`
 #   barik reload            read the config file again
 #   barik zen [on|off]      turn zen mode on or off (no argument toggles)
+#   barik notification-center   open Notification Center, as clicking the clock can
 #
 # Commands go to Barik as distributed notifications; nothing happens when
 # Barik is not running.
@@ -13,6 +14,7 @@ usage() {
 usage: barik trigger <event>
        barik reload
        barik zen [on|off]
+       barik notification-center
 EOF
     exit 64
 }
@@ -42,8 +44,12 @@ zen)
     *) usage ;;
     esac
     ;;
+notification-center)
+    [ $# -eq 1 ] || usage
+    post notification-center ""
+    ;;
 -h | --help | help)
-    sed -n '2,9s/^# \{0,1\}//p' "$0"
+    sed -n '2,10s/^# \{0,1\}//p' "$0"
     ;;
 *)
     usage

@@ -37,7 +37,6 @@ struct NetworkPopup: View {
         }
         .padding(16)
         .frame(width: 280)
-        .background(Color.black)
         .onAppear {
             if viewModel.isWiFiEnabled {
                 viewModel.scanForNetworks()

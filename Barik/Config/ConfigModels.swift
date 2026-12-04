@@ -326,11 +326,11 @@ struct NotificationConfig: Decodable {
     let keyCode: CGKeyCode
     var flags: CGEventFlags
     
-    /// Control-Option-N, the same default as a `[keybinds.notifications]`
-    /// table without `flags`.
+    /// Globe-N (fn-N), macOS's own Notification Center shortcut; also the
+    /// default of a `[keybinds.notifications]` table without `flags`.
     init() {
         keyCode = 45  // 'n' key
-        flags = [.maskControl, .maskAlternate]
+        flags = [.maskSecondaryFn]
     }
     
     init(from decoder: Decoder) throws {
@@ -339,7 +339,7 @@ struct NotificationConfig: Decodable {
         keyCode = try container.decodeIfPresent(UInt16.self, forKey: .keyCode) ?? 45
         flags = []
         
-        let flagStrings = try container.decodeIfPresent(Array<String>.self, forKey: .flags) ?? ["ctrl", "opt"]
+        let flagStrings = try container.decodeIfPresent(Array<String>.self, forKey: .flags) ?? ["fn"]
         for flag in flagStrings {
             
             switch flag {
@@ -351,6 +351,8 @@ struct NotificationConfig: Decodable {
                 flags.insert(.maskControl)
             case "shift":
                 flags.insert(.maskShift)
+            case "fn", "globe":
+                flags.insert(.maskSecondaryFn)
             default:
                 print("No flag match for: \(flag)")
             }

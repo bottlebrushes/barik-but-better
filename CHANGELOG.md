@@ -4,8 +4,8 @@
 
 - Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; pointing at a notification banner brings it above the bar so its close button works
 - While the system menu bar is revealed (pointer at the top edge), the bar slides down just below it instead of being covered
-- App menus `visibility = "hover"` shows just the Apple logo (or the app's icon) until pointed at, and the spaces step aside while the menus show; the clock's `notification-center` click presses Control-Option-N by default
-- Status items open in a tray under a « chevron, like macOS's hidden menu bar items, instead of expanding inline
+- App menus `visibility = "hover"` shows just the Apple logo (or the app's icon) until pointed at, and the spaces step aside while the menus show; the clock's `notification-center` click presses Globe-N (fn-N) by default, and `barik notification-center` does the same
+- Status items open in a compact tray under a « chevron, like macOS's hidden menu bar items, with app icons in grayscale; popups use Liquid Glass on macOS 26 and later
 - Spaces: windows hidden instead of closed no longer stay in the bar; drag a window icon onto another space to move it, or a space onto another to swap them; `space.show-empty`
 - Spaces (yabai): the bar keeps following focus changes and windows moving between spaces after the widget list changes; Barik registers its own yabai signals, so no yabairc lines are needed
 - Spaces: the row shrinks just enough to fit (down to 60%) instead of running under the notch when there are more spaces or windows than fit; windows an app closed but kept alive (Bitwarden) no longer show on any space; windows yabai can't focus (WhatsApp's) bring their app forward when clicked; app icons are found by process, fixing the question mark for WhatsApp
