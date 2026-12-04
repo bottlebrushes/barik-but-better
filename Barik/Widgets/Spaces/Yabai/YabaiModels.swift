@@ -10,12 +10,8 @@ struct YabaiWindow: WindowModel {
     let isHidden: Bool
     let isFloating: Bool
     let isSticky: Bool
-    let isVisible: Bool
     let isMinimized: Bool
     let spaceId: Int
-    /// False for a window its app closed but keeps alive (WhatsApp,
-    /// Bitwarden): yabai still lists it, but it cannot be focused.
-    let hasAXReference: Bool
     let pid: pid_t?
 
     enum CodingKeys: String, CodingKey {
@@ -28,9 +24,7 @@ struct YabaiWindow: WindowModel {
         case isHidden = "is-hidden"
         case isFloating = "is-floating"
         case isSticky = "is-sticky"
-        case isVisible = "is-visible"
         case isMinimized = "is-minimized"
-        case hasAXReference = "has-ax-reference"
         case pid
     }
 
@@ -48,10 +42,7 @@ struct YabaiWindow: WindowModel {
         isHidden = try container.decode(Bool.self, forKey: .isHidden)
         isFloating = try container.decode(Bool.self, forKey: .isFloating)
         isSticky = try container.decode(Bool.self, forKey: .isSticky)
-        isVisible = try container.decode(Bool.self, forKey: .isVisible)
         isMinimized = try container.decode(Bool.self, forKey: .isMinimized)
-        hasAXReference =
-            try container.decodeIfPresent(Bool.self, forKey: .hasAXReference) ?? true
         pid = try container.decodeIfPresent(pid_t.self, forKey: .pid)
         // yabai's app name can differ from the app's localized name (WhatsApp's
         // carries a left-to-right mark), so find the icon by process.
@@ -65,14 +56,12 @@ struct YabaiSpace: SpaceModel {
     typealias WindowType = YabaiWindow
     let id: Int
     var isFocused: Bool
-    let isVisible: Bool
     let isNativeFullscreen: Bool
     var windows: [YabaiWindow] = []
 
     enum CodingKeys: String, CodingKey {
         case id = "index"
         case isFocused = "has-focus"
-        case isVisible = "is-visible"
         case isNativeFullscreen = "is-native-fullscreen"
     }
 }

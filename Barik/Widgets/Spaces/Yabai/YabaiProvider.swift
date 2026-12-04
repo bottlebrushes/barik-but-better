@@ -214,17 +214,12 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
         guard let spaces = fetchSpaces(), let windows = fetchWindows() else {
             return nil
         }
-        // Apps that keep a window alive after it is closed (e.g. WhatsApp,
-        // Bitwarden, Electron apps) send no window_destroyed. yabai drops its
-        // accessibility reference to such a window, so it can't be focused
-        // from the bar either. While the closing settles, a window on a visible
-        // space that is neither visible nor minimized is one too; windows on
-        // other spaces always report is-visible false, so only judge visible
-        // spaces by that.
-        let visibleSpaceIds = Set(spaces.filter(\.isVisible).map(\.id))
+        // Apps that keep a window alive after it is closed (e.g. Bitwarden,
+        // Electron apps) send no window_destroyed, and yabai keeps listing the
+        // window. The window server knows it is no longer on any space.
         let filteredWindows = windows.filter {
-            !($0.isHidden || $0.isFloating || $0.isSticky) && $0.hasAXReference
-                && ($0.isVisible || $0.isMinimized || !visibleSpaceIds.contains($0.spaceId))
+            !($0.isHidden || $0.isFloating || $0.isSticky)
+                && ($0.isMinimized || windowIsOrderedIn?($0.id) ?? true)
         }
         var spaceDict = [Int: YabaiSpace]()
         for space in spaces {
@@ -264,8 +259,18 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
         }
     }
 
+    /// yabai can't focus a window it has no accessibility reference to (some
+    /// apps' windows, e.g. WhatsApp's, after yabai restarts); opening the app
+    /// brings it forward and macOS switches to its space instead.
     func focusWindow(windowId: String) {
-        _ = runYabaiCommand(arguments: ["-m", "window", "--focus", windowId])
+        guard runYabaiCommand(arguments: ["-m", "window", "--focus", windowId]) == nil,
+            let id = Int(windowId),
+            let pid = fetchWindows()?.first(where: { $0.id == id })?.pid,
+            let bundleURL = NSRunningApplication(processIdentifier: pid)?.bundleURL
+        else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration)
     }
 
     // MARK: - Rearranging
@@ -371,3 +376,23 @@ private func isListening(on path: String) -> Bool {
     defer { close(fd) }
     return withUnixAddress(path) { connect(fd, $0, $1) } == 0
 }
+
+/// SkyLight's `SLSWindowIsOrderedIn`, resolved at runtime: whether a window is
+/// open on some space rather than closed by an app that keeps it alive. Nil
+/// when the symbol is unavailable.
+private let windowIsOrderedIn: ((Int) -> Bool)? = {
+    typealias ConnectionFn = @convention(c) () -> Int32
+    typealias OrderedInFn = @convention(c) (Int32, UInt32, UnsafeMutablePointer<UInt8>) -> Int32
+    guard
+        let skyLight = dlopen(
+            "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
+        let connectionSym = dlsym(skyLight, "SLSMainConnectionID"),
+        let orderedInSym = dlsym(skyLight, "SLSWindowIsOrderedIn")
+    else { return nil }
+    let connection = unsafeBitCast(connectionSym, to: ConnectionFn.self)()
+    let orderedIn = unsafeBitCast(orderedInSym, to: OrderedInFn.self)
+    return { windowId in
+        var value: UInt8 = 0
+        return orderedIn(connection, UInt32(windowId), &value) == 0 && value != 0
+    }
+}()
