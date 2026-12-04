@@ -2,6 +2,10 @@ import SwiftUI
 
 /// Widget for the menu, displaying Wi‑Fi and Ethernet icons.
 struct NetworkWidget: View {
+    @EnvironmentObject var configProvider: ConfigProvider
+    /// `click-action = "system"` opens macOS's own Wi-Fi panel.
+    var opensSystemPanel: Bool { configProvider.config["click-action"]?.stringValue == "system" }
+
     @StateObject private var viewModel = NetworkStatusViewModel()
     @State private var rect: CGRect = .zero
 
@@ -29,7 +33,13 @@ struct NetworkWidget: View {
         .frame(maxHeight: .infinity)
         .background(.black.opacity(0.001))
         .onTapGesture {
-            MenuBarPopup.show(rect: rect, id: "network") { NetworkPopup() }
+            let rect = rect
+            let showPopup = { MenuBarPopup.show(rect: rect, id: "network") { NetworkPopup() } }
+            if opensSystemPanel {
+                SystemMenuExtras.open([.wifi], fallback: showPopup)
+            } else {
+                showPopup()
+            }
         }
     }
 

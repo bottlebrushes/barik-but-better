@@ -6,6 +6,8 @@ struct BatteryWidget: View {
     var showPercentage: Bool { config["show-percentage"]?.boolValue ?? true }
     var warningLevel: Int { config["warning-level"]?.intValue ?? 20 }
     var criticalLevel: Int { config["critical-level"]?.intValue ?? 10 }
+    /// `click-action = "system"` opens macOS's own Battery panel.
+    var opensSystemPanel: Bool { config["click-action"]?.stringValue == "system" }
 
     @StateObject private var batteryManager = BatteryManager()
     private var level: Int { batteryManager.batteryLevel }
@@ -56,7 +58,13 @@ struct BatteryWidget: View {
         .frame(maxHeight: .infinity)
         .background(.black.opacity(0.001))
         .onTapGesture {
-            MenuBarPopup.show(rect: rect, id: "battery") { BatteryPopup() }
+            let rect = rect
+            let showPopup = { MenuBarPopup.show(rect: rect, id: "battery") { BatteryPopup() } }
+            if opensSystemPanel {
+                SystemMenuExtras.open([.battery], fallback: showPopup)
+            } else {
+                showPopup()
+            }
         }
 
     }
