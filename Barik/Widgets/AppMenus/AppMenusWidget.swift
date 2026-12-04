@@ -116,16 +116,18 @@ struct AppMenusWidget: View {
                 // Drawn expanded even while fading out, so its contents
                 // don't change under the fade.
                 applicationPill(collapsed: false)
-                    .padding(.leading, Self.appleLogoGlyphMaxX + Self.appleLogoGap - widgetMinX)
                     .fixedSize()
+                    // Offset rather than padded, so nothing of it lies over
+                    // the logo to take its clicks.
+                    .offset(x: Self.appleLogoGlyphMaxX + Self.appleLogoGap - widgetMinX)
                     .opacity(showsMenus ? 1 : 0)
-                    .allowsHitTesting(showsMenus)
                     // Keeps the menus up once shown, but never reveals them:
                     // the hidden menus lie over the spaces.
                     .onHover { hovering in
                         guard !hovering || showsMenus else { return }
                         setHovered(hovering, overMenus: true)
                     }
+                    .allowsHitTesting(showsMenus)
             }
         }
         .animation(.smooth(duration: 0.15), value: manager.menus)
