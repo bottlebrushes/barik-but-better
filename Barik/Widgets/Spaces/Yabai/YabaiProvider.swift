@@ -214,13 +214,16 @@ class YabaiSpacesProvider: SpacesProvider, SwitchableSpacesProvider, EventBasedS
         guard let spaces = fetchSpaces(), let windows = fetchWindows() else {
             return nil
         }
-        // A window on a visible space that is neither visible nor minimized
-        // was closed by an app that keeps it alive (e.g. Bitwarden, Electron
-        // apps), which sends no window_destroyed. Windows on other spaces
-        // always report is-visible false, so only judge visible spaces.
+        // Apps that keep a window alive after it is closed (e.g. WhatsApp,
+        // Bitwarden, Electron apps) send no window_destroyed. yabai drops its
+        // accessibility reference to such a window, so it can't be focused
+        // from the bar either. While the closing settles, a window on a visible
+        // space that is neither visible nor minimized is one too; windows on
+        // other spaces always report is-visible false, so only judge visible
+        // spaces by that.
         let visibleSpaceIds = Set(spaces.filter(\.isVisible).map(\.id))
         let filteredWindows = windows.filter {
-            !($0.isHidden || $0.isFloating || $0.isSticky)
+            !($0.isHidden || $0.isFloating || $0.isSticky) && $0.hasAXReference
                 && ($0.isVisible || $0.isMinimized || !visibleSpaceIds.contains($0.spaceId))
         }
         var spaceDict = [Int: YabaiSpace]()

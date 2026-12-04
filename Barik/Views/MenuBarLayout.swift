@@ -42,6 +42,9 @@ struct MenuBarItemRole {
     var kind: Kind
     /// Never moved into the overflow pill.
     var pinned = false
+    /// Draws itself narrower when proposed less than its ideal width; offered
+    /// the room left once its side's unpinned widgets have overflowed.
+    var compressible = false
     /// Reported (and listed in the pill's popup) when the item overflows.
     /// Items without one (dividers, drop targets) simply disappear.
     var overflowID: UUID?
@@ -64,7 +67,9 @@ extension View {
 ///   before it end left of the notch and the items after it start right of it;
 /// - widgets that do not fit their side are taken out of the bar (from the
 ///   side's inner end inwards, skipping pinned widgets) and replaced by that
-///   side's overflow pill, so nothing runs under the notch or off-screen.
+///   side's overflow pill; if the side is still too full, compressible widgets
+///   are proposed the width that is left, so nothing runs under the notch or
+///   off-screen.
 struct MenuBarLayout: Layout {
     /// x of the layout's leading edge in the bar window, whose origin is the
     /// left edge of the screen the bar is on.
@@ -99,7 +104,7 @@ struct MenuBarLayout: Layout {
     ) {
         let roles = subviews.map { $0[MenuBarItemRoleKey.self] }
         let height = bounds.height
-        let widths = subviews.indices.map { index -> CGFloat in
+        var widths = subviews.indices.map { index -> CGFloat in
             switch roles[index].kind {
             case .spacer, .notch:
                 return 0
@@ -175,6 +180,16 @@ struct MenuBarLayout: Layout {
                 if width(of: visible) <= available { break }
                 hidden.insert(candidate)
                 visible = row(hiding: hidden)
+            }
+
+            // Widgets that can draw narrower (the spaces) take what is left.
+            var excess = width(of: visible) - available
+            for index in visible where excess > 0 && roles[index].compressible {
+                let fitted = subviews[index].sizeThatFits(
+                    ProposedViewSize(width: max(0, widths[index] - excess), height: height)
+                ).width
+                excess -= widths[index] - fitted
+                widths[index] = fitted
             }
 
             let used = width(of: visible)
