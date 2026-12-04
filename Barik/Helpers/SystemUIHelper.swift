@@ -7,6 +7,11 @@ final class SystemUIHelper {
     /// (fn-N) unless `[keybinds.notifications]` names another. Pressing the
     /// system clock through Accessibility only flashes it open: Notification
     /// Center closes again when that press's menu session ends.
+    ///
+    /// Does nothing while the center is already open. The shortcut toggles
+    /// it, and a click on the bar already closes it, as any click outside it
+    /// does: pressing the shortcut as well sent it back out mid-close, so it
+    /// slid right, back left, and only then closed.
     static func openNotificationCenter() {
         guard checkAccessibilityPermissions() else {
             print("Accessibility permissions not granted")
@@ -14,8 +19,27 @@ final class SystemUIHelper {
         }
         let keybind = ConfigManager.shared.config.keybinds.notifications
         DispatchQueue.global(qos: .userInitiated).async {
+            guard !isNotificationCenterOpen() else { return }
             press(keyCode: keybind.keyCode, flags: keybind.flags)
         }
+    }
+
+    /// The open center, unlike a banner in the same window, has the button
+    /// that edits its widgets.
+    private static func isNotificationCenterOpen() -> Bool {
+        guard
+            let notificationCenter = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "com.apple.notificationcenterui"
+            ).first
+        else { return false }
+        func contains(_ element: AXUIElement, depth: Int) -> Bool {
+            guard depth < 6 else { return false }
+            if element.string(kAXIdentifierAttribute) == "widget-editor-button" { return true }
+            let children =
+                depth == 0 ? element.elements(kAXWindowsAttribute) : element.children
+            return children.contains { contains($0, depth: depth + 1) }
+        }
+        return contains(AXUIElementCreateApplication(notificationCenter.processIdentifier), depth: 0)
     }
 
     /// Presses a shortcut as a keyboard would, with the Globe (fn) key itself
