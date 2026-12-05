@@ -90,7 +90,16 @@ final class AppMenusManager: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
 
+    /// Delays before reading a menu bar again that came back missing or
+    /// with no more than the application's own menu: an application that has
+    /// just launched sets its menu bar up a moment after it comes forward.
+    private static let retryDelays: [TimeInterval] = [0.25, 0.5, 1, 2, 4]
+
     func refresh() {
+        refresh(attempt: 0)
+    }
+
+    private func refresh(attempt: Int) {
         pendingRefresh?.cancel()
         pendingRefresh = nil
 
@@ -116,6 +125,13 @@ final class AppMenusManager: ObservableObject {
                 guard let self, self.pid == pid else { return }
                 self.publish(name: name, bar: bar)
                 self.observeMenuBar(bar?.element)
+                let isIncomplete = bar == nil || bar?.apple == nil || (bar?.menus.count ?? 0) <= 1
+                guard isIncomplete, attempt < Self.retryDelays.count else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryDelays[attempt]) {
+                    [weak self] in
+                    guard let self, self.pid == pid else { return }
+                    self.refresh(attempt: attempt + 1)
+                }
             }
         }
     }

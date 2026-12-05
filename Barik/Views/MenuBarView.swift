@@ -69,6 +69,9 @@ struct MenuBarView: View {
                             )
                         )
                         .menuBarItemRole(layoutRole(for: item))
+                        // The app menus fade in over the spaces: they have to
+                        // be above them to take the pointer there.
+                        .zIndex(normalizedWidgetID(item.id) == "default.appmenus" ? 2 : 0)
                 }
 
                 overflowWidget(for: .left)

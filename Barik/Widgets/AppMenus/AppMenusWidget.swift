@@ -71,7 +71,10 @@ struct AppMenusWidget: View {
         }
     }
 
-    private var showsAppleLogo: Bool { showAppleMenu && manager.appleMenu != nil }
+    /// Shown whenever asked for, also while the front application's menu bar
+    /// is still being read: an application that has just launched has none
+    /// for a moment, and the logo shouldn't give way to its icon meanwhile.
+    private var showsAppleLogo: Bool { showAppleMenu }
 
     private var collapsed: Bool { visibility != .always && !showsMenus }
 
