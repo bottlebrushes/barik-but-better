@@ -10,6 +10,7 @@
 - `click-action = "system"` on the network, battery and volume widgets opens macOS's own Wi-Fi, Battery and Sound panels (Control Center when Sound isn't in the menu bar) instead of Barik's popups, centered under the widget with the system menu bar kept out of sight
 - Clicking an item in the tray or the bar opens its popover just below that icon, without showing the system menu bar, and a click anywhere else closes it (menus, which can't be moved, open where the item is, still without the menu bar)
 - `system-menu-bar = "hidden"` keeps macOS's menu bar invisible while Barik runs, even when the pointer reveals it; the Apple logo's body, not its leaf, lines up with the other icons
+- App menus: moving from the Apple logo onto the menus keeps them up (they lie above the spaces now), so the first ones can be clicked; the Apple logo stays while a just-launched app's menu bar is still being read, and the read is retried until it's complete
 - The bar steps aside while a full-screen app is in front (a native full-screen space, or the front app covering the screen), handing the menu bar back to macOS there, and comes back as soon as the window is back to its normal size
 - Closing an open Notification Center from the bar no longer reveals the system menu bar
 - A widget dragged and dropped outside the bar no longer stays dimmed
