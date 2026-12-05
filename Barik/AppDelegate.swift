@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var systemMenuBarHiddenSetting = false
     /// A full-screen app is in front, so the bar is out of the way.
     private var isFullScreenInFront = false
+    private var fullScreenTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let error = ConfigManager.shared.initError {
@@ -75,9 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The bar steps aside while a full-screen app is in front: entering or
-    /// leaving full screen switches spaces, and an app covering the screen
-    /// without a space of its own comes to the front.
+    /// The bar steps aside while a full-screen app is in front. Entering or
+    /// leaving native full screen switches spaces and is followed at once; a
+    /// window growing to cover the screen, or going back to its normal size,
+    /// sends nothing, so the window list is also checked twice a second.
     private func followFullScreen() {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(
@@ -86,6 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         center.addObserver(
             self, selector: #selector(frontmostAppDidChange(_:)),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        fullScreenTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) {
+            [weak self] _ in
+            self?.updateFullScreen()
+        }
         updateFullScreen()
     }
 
@@ -107,10 +113,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func frontmostAppDidChange(_ notification: Notification) {
         updateFullScreen()
-        // The app's windows can come forward after it does.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            self?.updateFullScreen()
-        }
     }
 
     @objc private func screenParametersDidChange(_ notification: Notification) {
