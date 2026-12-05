@@ -138,6 +138,12 @@ enum SystemMenuExtras {
     /// The panel appears under the system's item and grows from there as it
     /// opens, so for its first moments this corrects it every few
     /// milliseconds; each frame it shows elsewhere is a jump.
+    ///
+    /// Where the visible part sits in the window is measured only while the
+    /// window is still and hasn't just been moved: right after a move, its
+    /// contents report where they were for a moment, and measuring them then
+    /// sent the window back and forth, shaking it. And should something
+    /// else keep moving it back, this backs off rather than shaking it.
     private static func followPanel(
         under anchor: CGRect, top: CGFloat, screenWidth: CGFloat,
         find: () -> AXUIElement?, keepsOpen: () -> Bool = { false }
@@ -147,37 +153,56 @@ enum SystemMenuExtras {
         let deadline = Date().addingTimeInterval(2)
         var panel: AXUIElement?
         var placedAt: Date?
+        /// The visible part, relative to the window's origin.
+        var content: CGRect?
+        var lastFrame: CGRect?
+        var lastMove = Date.distantPast
+        var moves: [Date] = []
         while true {
-            if panel.flatMap(frame(of:)) == nil { panel = find() }
+            if panel.flatMap(frame(of:)) == nil {
+                panel = find()
+                content = nil
+                lastFrame = nil
+            }
             guard let current = panel, let frame = frame(of: current) else {
                 panel = nil
                 if (placedAt != nil || Date() > deadline) && !keepsOpen() { return }
                 usleep(placedAt == nil ? 4_000 : 100_000)
                 continue
             }
-            // Center the contents: around some panels (Control Center's) the
-            // window is mostly transparent, and starts at the top of the
-            // screen rather than below the menu bar.
-            guard let content = contentFrame(of: current) else {
-                if placedAt == nil, Date() > deadline { return }
+            let now = Date()
+            let isStill = frame == lastFrame && now.timeIntervalSince(lastMove) > 0.05
+            lastFrame = frame
+            if content == nil || isStill, let visible = contentFrame(of: current) {
+                // Around some panels (Control Center's) the window is mostly
+                // transparent, and starts at the top of the screen rather
+                // than below the menu bar.
+                content = visible.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            }
+            guard let content else {
+                if placedAt == nil, now > deadline { return }
                 usleep(4_000)
                 continue
             }
-            let shiftX = min(
-                max(anchor.midX - content.midX, margin - content.minX),
-                screenWidth - margin - content.maxX)
-            let shiftY = top + gap - content.minY
-            if abs(shiftX) > 0.5 || abs(shiftY) > 0.5 {
-                var position = CGPoint(x: frame.minX + shiftX, y: frame.minY + shiftY)
-                if let value = AXValueCreate(.cgPoint, &position) {
-                    AXUIElementSetAttributeValue(current, kAXPositionAttribute as CFString, value)
-                }
-            }
-            let placed = placedAt ?? Date()
+            let contentMidX = min(
+                max(anchor.midX, margin + content.width / 2),
+                screenWidth - margin - content.width / 2)
+            var position = CGPoint(x: contentMidX - content.midX, y: top + gap - content.minY)
+            let placed = placedAt ?? now
             placedAt = placed
+            let isOpening = now.timeIntervalSince(placed) < 0.8
+            moves.removeAll { now.timeIntervalSince($0) > 1 }
+            if abs(position.x - frame.minX) > 0.5 || abs(position.y - frame.minY) > 0.5,
+                isOpening || moves.count < 4,
+                let value = AXValueCreate(.cgPoint, &position)
+            {
+                AXUIElementSetAttributeValue(current, kAXPositionAttribute as CFString, value)
+                lastMove = now
+                if !isOpening { moves.append(now) }
+            }
             // After it has opened, Control Center can still move it back as
             // its contents change.
-            usleep(Date().timeIntervalSince(placed) < 0.8 ? 4_000 : 100_000)
+            usleep(isOpening ? 4_000 : 100_000)
         }
     }
 
