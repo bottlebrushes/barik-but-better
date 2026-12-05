@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Whether this holds a cover on the system menu bar for
     /// `system-menu-bar = "hidden"`.
     private var hidesSystemMenuBar = false
+    private var systemMenuBarHiddenSetting = false
+    /// A full-screen app is in front, so the bar is out of the way.
+    private var isFullScreenInFront = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let error = ConfigManager.shared.initError {
@@ -35,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupContextMenuMonitor()
         setupMenuBarRevealMonitor()
         followSystemMenuBarSetting()
+        followFullScreen()
 
         NotificationCenter.default.addObserver(
             self,
@@ -52,14 +56,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] hidden in
-                guard let self, hidden != self.hidesSystemMenuBar else { return }
-                self.hidesSystemMenuBar = hidden
-                if hidden {
-                    SystemMenuBarCloak.shared.cover()
-                } else {
-                    SystemMenuBarCloak.shared.uncover()
-                }
+                self?.systemMenuBarHiddenSetting = hidden
+                self?.updateSystemMenuBarCover()
             }
+    }
+
+    /// The system menu bar stays hidden while the setting asks for it, except
+    /// behind a full-screen app, where the bar steps aside and the system
+    /// menu bar is the only one.
+    private func updateSystemMenuBarCover() {
+        let hidden = systemMenuBarHiddenSetting && !isFullScreenInFront
+        guard hidden != hidesSystemMenuBar else { return }
+        hidesSystemMenuBar = hidden
+        if hidden {
+            SystemMenuBarCloak.shared.cover()
+        } else {
+            SystemMenuBarCloak.shared.uncover()
+        }
+    }
+
+    /// The bar steps aside while a full-screen app is in front: entering or
+    /// leaving full screen switches spaces, and an app covering the screen
+    /// without a space of its own comes to the front.
+    private func followFullScreen() {
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(
+            self, selector: #selector(activeSpaceDidChange(_:)),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        center.addObserver(
+            self, selector: #selector(frontmostAppDidChange(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        updateFullScreen()
+    }
+
+    private func updateFullScreen() {
+        guard let screen = NSScreen.main else { return }
+        let fullScreen = FullScreenDetector.isFullScreenInFront(on: screen)
+        guard fullScreen != isFullScreenInFront else { return }
+        isFullScreenInFront = fullScreen
+        if fullScreen {
+            MenuBarPopup.hide(restoringFocus: false)
+            menuBarPanel?.orderOut(nil)
+            backgroundPanel?.orderOut(nil)
+        } else {
+            backgroundPanel?.orderFront(nil)
+            menuBarPanel?.orderFrontRegardless()
+        }
+        updateSystemMenuBarCover()
+    }
+
+    @objc private func frontmostAppDidChange(_ notification: Notification) {
+        updateFullScreen()
+        // The app's windows can come forward after it does.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.updateFullScreen()
+        }
     }
 
     @objc private func screenParametersDidChange(_ notification: Notification) {
@@ -69,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func activeSpaceDidChange(_ notification: Notification) {
+        updateFullScreen()
         updateMenuBarPanelLevel()
         updateMenuBarPanelPosition(animated: false)
     }
@@ -100,12 +152,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateMenuBarPanelLevel()
             self?.updateMenuBarPanelPosition(animated: false)
         }
-        // The menu bar can be revealed on one space and hidden on another.
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(activeSpaceDidChange(_:)),
-            name: NSWorkspace.activeSpaceDidChangeNotification,
-            object: nil)
         updateMenuBarPanelLevel()
         updateMenuBarPanelPosition(animated: false)
     }
@@ -125,7 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // when the level actually changes.
         guard panel.level != level else { return }
         panel.level = level
-        panel.orderFrontRegardless()
+        // Behind a full-screen app the bar stays ordered out.
+        if !isFullScreenInFront { panel.orderFrontRegardless() }
     }
 
     /// While the system menu bar is revealed, the bar slides down just far

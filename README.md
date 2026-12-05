@@ -4,27 +4,29 @@
 
 # barik-but-better
 
-A fork of [barik](https://github.com/mocki-toki/barik) with active improvements and new features.
+A fork of [barik](https://github.com/mocki-toki/barik) that replaces the macOS menu bar entirely, built for macOS 26 and 27 and Liquid Glass.
 
-## Improvements over barik
+## A whole menu bar, not just a bar beside it
 
-- **Drag-and-drop widget reordering** - Drag widgets directly in the menu bar to rearrange them, order persists to config
-- **Claude Code usage widget** - Track API usage in real-time with a donut ring indicator that changes color at thresholds, plus a popup with rolling window and weekly stats
-- **Codex usage widget** - Track local Codex rate-limit usage from your `~/.codex` auth and session data with the same menu bar and popup treatment as Claude
-- **Pomodoro timer widget** - Built-in pomodoro timer with work/break/long break phases, circular progress ring, session tracking, adjustable durations, and macOS notifications
-- **Drastically reduced CPU usage** - Replaced polling with event-driven notifications for music playback and space changes
-- **Enhanced calendar popup** - Day view with event selection and detailed event information
-- **Click to open music player** - Click on album art, song title, or artist in the now playing popup to open Spotify or Apple Music
-- **Improved WiFi popup** - macOS-style controls and better network information
-- **New weather popup** - Hourly forecast using Open-Meteo API
-- **Fixed popup positioning** - Consistent popup positioning across all widgets
-- **Works on macOS 27** - Clicks reach the bar while the menu bar is auto-hidden, and pointing at a notification banner brings it above the bar so its close button works
+- **The system menu bar stays out of sight** - `system-menu-bar = "hidden"` keeps macOS's bar invisible while Barik runs, even when the pointer reaches the top edge; behind a full-screen app Barik steps aside and the system bar is back
+- **App menus under the Apple logo** - The Apple logo sits where macOS draws it; point at it and the front app's real menus fade in over the spaces, then fade back out
+- **A tray for menu bar icons** - Other apps' menu bar icons live in a compact tray under a « chevron, drawn as the real icons; drag one up into the bar to keep it there, and its popup opens right under it without the system bar showing
+- **macOS's own panels, opened from Barik** - The Wi-Fi, battery and Control Center widgets show macOS's own icons, with every state, and open the real Wi-Fi, Battery and Control Center panels centered under the widget; the clock opens Notification Center
+- **Liquid Glass throughout** - Popups, the tray and the calendar use the system's glass on macOS 26 and later
+- **Notifications show over the bar** - Banners, including ones arriving while Notification Center is open, draw over the bar, and their close button stays reachable
+- **Works on macOS 27** - Clicks reach the bar while the menu bar is auto-hidden, and the bar follows the menu bar's new MenuBarAgent
+
+## More
+
+- **Spaces that fit** - Event-driven yabai spaces (its own signals, no yabairc lines), shrink to fit beside the notch, drag a window icon onto another space to move it, or a space onto another to swap them
 - **Notch-aware layout** - A `notch` item keeps widgets clear of the notch; widgets that don't fit collapse into a `+N` pill
+- **Drag-and-drop widget reordering** - Drag widgets in the bar to rearrange them; the order is saved to your config
 - **Now Playing for any player** - With [`media-control`](https://github.com/ungive/media-control) installed, shows browsers and every other player, with seeking
+- **Claude Code and Codex usage widgets** - Rolling-window and weekly usage in a ring, with a popup of details
+- **Widgets** - Next meeting with one-click join, calendar day view, weather with an hourly forecast, pomodoro, countdown, caffeinate, CPU, memory, network speed, volume and output device
 - **Script widgets** - Draw any shell command's JSON output in the bar, refreshed on an interval, as a stream, or on `barik trigger`
-- **Spaces drag and drop** - Drag a window icon onto another space to move it, or a space onto another to swap them
-- **New widgets** - Volume and output device, next meeting with one-click join, CPU, memory, network speed, caffeinate, app menus, status items
-- **Zen mode and Launch at Login** - From the right-click menu
+- **Zen mode and Launch at Login** - From the right-click menu, plus the `barik` CLI
+- **Light on CPU** - Event-driven updates instead of polling for music, spaces, audio and the battery
 
 ---
 
