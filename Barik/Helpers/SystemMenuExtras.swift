@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// Opens macOS's own menu bar panels (Wi-Fi, Battery, Sound, Control Center)
 /// by pressing their items in the system menu bar through Accessibility, so a
@@ -113,6 +114,9 @@ enum SystemMenuExtras {
     /// `holdStatusItemPopup`. Main thread only.
     private static var heldApplication: AXUIElement?
 
+    /// Counts `followPanel` calls; only the latest keeps moving its panel.
+    private static let followGenerations = OSAllocatedUnfairLock(initialState: 0)
+
     /// Whether the pointer is on the popover of the status item held open.
     /// Main thread only.
     static func isPointerOnHeldPopup() -> Bool {
@@ -144,10 +148,20 @@ enum SystemMenuExtras {
     /// contents report where they were for a moment, and measuring them then
     /// sent the window back and forth, shaking it. And should something
     /// else keep moving it back, this backs off rather than shaking it.
+    ///
+    /// Only the latest call moves anything: Control Center shows each of its
+    /// panels in the same window, so the call for a panel opened before
+    /// (Wi-Fi, say) would otherwise keep pulling the next one (Bluetooth)
+    /// back under its own widget, the two bouncing it between them.
     private static func followPanel(
         under anchor: CGRect, top: CGFloat, screenWidth: CGFloat,
         find: () -> AXUIElement?, keepsOpen: () -> Bool = { false }
     ) {
+        let generation = followGenerations.withLock { generation in
+            generation += 1
+            return generation
+        }
+        func isSuperseded() -> Bool { followGenerations.withLock { $0 != generation } }
         let margin: CGFloat = 8
         let gap: CGFloat = 10
         let deadline = Date().addingTimeInterval(2)
@@ -158,7 +172,7 @@ enum SystemMenuExtras {
         var lastFrame: CGRect?
         var lastMove = Date.distantPast
         var moves: [Date] = []
-        while true {
+        while !isSuperseded() {
             if panel.flatMap(frame(of:)) == nil {
                 panel = find()
                 content = nil
