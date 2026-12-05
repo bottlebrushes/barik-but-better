@@ -28,15 +28,18 @@ struct AppMenusWidget: View {
     @ObservedObject private var manager = AppMenusManager.shared
     @ObservedObject private var permission = AccessibilityPermission.shared
     @State private var isHovered = false
-    /// Under `hover`, the pointer is over the Apple logo (or the collapsed
-    /// widget) or over the menus that fade in after it.
-    @State private var isLogoHovered = false
-    @State private var areMenusHovered = false
-    @State private var hoverEnd: DispatchWorkItem?
+    /// Under `hover`, notices the pointer leaving the widget and the menus
+    /// shown after it.
+    @State private var pointerWatch: Timer?
     @State private var isExpanded = false
-    /// The widget's left edge on screen, to line the Apple logo up with the
-    /// system menu bar's.
-    @State private var widgetMinX: CGFloat = 0
+    /// The widget's frame on screen, to line the Apple logo up with the
+    /// system menu bar's and to tell when the pointer leaves it.
+    @State private var widgetFrame: CGRect = .zero
+    /// The menus drawn over the spaces after the logo, on screen: the whole
+    /// pill, not just its titles, since a just-launched application's name
+    /// is plain text until its menus are read.
+    @State private var overlayFrame: CGRect = .zero
+    private var widgetMinX: CGFloat { widgetFrame.minX }
 
     /// Where the system menu bar draws the Apple menu: 34 pt wide from x 10.
     private static let systemAppleMenuX: CGFloat = 10
@@ -106,30 +109,34 @@ struct AppMenusWidget: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: {
-            widgetMinX = $0
-        }
         .frame(maxHeight: .infinity)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+            widgetFrame = $0
+        }
         .background(.black.opacity(0.001))
         // Only the logo (or the collapsed widget) reveals the menus, so this
         // goes before the overlay that draws them.
-        .onHover { setHovered($0, overMenus: false) }
+        .onHover { if $0 { reveal() } }
         .overlay(alignment: .leading) {
             if permission.isTrusted && overlaysMenus {
                 // Drawn expanded even while fading out, so its contents
                 // don't change under the fade.
                 applicationPill(collapsed: false)
                     .fixedSize()
+                    // Measured inside the offset, which moves what it draws
+                    // but not its own frame.
+                    .background {
+                        Color.clear.onGeometryChange(for: CGRect.self) {
+                            $0.frame(in: .global)
+                        } action: {
+                            overlayFrame = $0
+                        }
+                    }
                     // Offset rather than padded, so nothing of it lies over
                     // the logo to take its clicks.
                     .offset(x: Self.appleLogoGlyphMaxX + Self.appleLogoGap - widgetMinX)
                     .opacity(showsMenus ? 1 : 0)
-                    // Keeps the menus up once shown, but never reveals them:
-                    // the hidden menus lie over the spaces.
-                    .onHover { hovering in
-                        guard !hovering || showsMenus else { return }
-                        setHovered(hovering, overMenus: true)
-                    }
+                    // The hidden menus lie over the spaces.
                     .allowsHitTesting(showsMenus)
             }
         }
@@ -137,6 +144,10 @@ struct AppMenusWidget: View {
         .onAppear {
             permission.requestOnce()
             manager.start()
+        }
+        .onDisappear {
+            pointerWatch?.invalidate()
+            pointerWatch = nil
         }
         .onChange(of: manager.pid) { _, _ in
             isExpanded = false
@@ -218,21 +229,48 @@ struct AppMenusWidget: View {
             .experimentalConfiguration(horizontalPadding: 5, cornerRadius: 15)
     }
 
-    /// Under `hover`, the menus stay up while the pointer is on the logo or on
+    /// Under `hover`, the menus come up when the pointer reaches the logo (or
+    /// the collapsed widget), and stay up while it is on the widget or on
     /// them, and for a moment after it leaves, so crossing the gap between
     /// the two doesn't close them.
-    private func setHovered(_ hovering: Bool, overMenus: Bool) {
+    ///
+    /// Leaving is told from the pointer's position rather than from hover
+    /// events: those miss the pointer arriving on menus that have just faded
+    /// in over the spaces, and leaving while a menu is open, which left the
+    /// menus fading out under the pointer, or never.
+    private func reveal() {
         guard visibility == .hover else { return }
-        if overMenus { areMenusHovered = hovering } else { isLogoHovered = hovering }
-        hoverEnd?.cancel()
-        hoverEnd = nil
-        if isLogoHovered || areMenusHovered {
-            withAnimation(Self.fade) { isHovered = true }
-            return
+        withAnimation(Self.fade) { isHovered = true }
+        guard pointerWatch == nil else { return }
+        var lastOver = Date()
+        let watch = Timer(timeInterval: 0.05, repeats: true) { _ in
+            if manager.openMenuID != nil || isPointerOverWidget() {
+                lastOver = Date()
+            } else if Date().timeIntervalSince(lastOver) >= 0.2 {
+                pointerWatch?.invalidate()
+                pointerWatch = nil
+                withAnimation(Self.fade) { isHovered = false }
+            }
         }
-        let end = DispatchWorkItem { withAnimation(Self.fade) { isHovered = false } }
-        hoverEnd = end
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: end)
+        RunLoop.main.add(watch, forMode: .common)
+        pointerWatch = watch
+    }
+
+    /// Whether the pointer is on the widget, or on the menus drawn over the
+    /// spaces after it, in the bar's coordinates (the bar spans its screen
+    /// from the top-left corner). The logo is drawn out to the system Apple
+    /// menu's place, past the widget's own frame, so its title's frame counts
+    /// too.
+    private func isPointerOverWidget() -> Bool {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else {
+            return false
+        }
+        let point = CGPoint(x: mouse.x - screen.frame.minX, y: screen.frame.maxY - mouse.y)
+        var area = widgetFrame.union(manager.titleFrames["apple"] ?? .null)
+        if overlaysMenus { area = area.union(overlayFrame) }
+        return point.x >= area.minX && point.x <= area.maxX
+            && point.y >= widgetFrame.minY && point.y <= widgetFrame.maxY
     }
 
     @ViewBuilder
