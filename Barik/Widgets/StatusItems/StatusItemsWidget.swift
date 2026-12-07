@@ -186,15 +186,16 @@ private struct StatusItemsTray: View {
 }
 
 /// macOS's own items that a Barik widget in the bar already shows (Wi-Fi,
-/// battery, sound, Control Center, clock, Now Playing), left out of the tray
-/// and the bar so each shows once, as the widget. The widget can open the
-/// same panel (`click-action = "system"`).
+/// battery, sound, Control Center and Focus, clock, Now Playing), left out of
+/// the tray and the bar so each shows once, as the widget. The widget can open
+/// the same panel (`click-action = "system"`).
 private struct WidgetCoveredItems {
     private static let widgetForExtra = [
         "wifi": "default.network",
         "battery": "default.battery",
         "sound": "default.volume",
         "controlcenter": "default.controlcenter",
+        "focusmode": "default.controlcenter",
         "clock": "default.time",
         "now-playing": "default.nowplaying",
         "nowplaying": "default.nowplaying",
@@ -308,7 +309,7 @@ private enum StatusItemIcons {
         "now-playing": "play.circle",
         "nowplaying": "play.circle",
         "sound": "speaker.wave.2",
-        "focusmodes": "moon",
+        "focusmode": "moon",
         "display": "sun.max",
         "screenmirroring": "rectangle.on.rectangle",
         "textinput": "keyboard",
