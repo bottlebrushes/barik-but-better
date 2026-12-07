@@ -141,11 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateMenuBarPanelPosition(animated: true)
         }
         guard menuBarRevealMonitor != nil else { return }
-        let bannerYield = NotificationBannerYield { [weak self] in
+        notificationBannerYield = NotificationBannerYield { [weak self] in
             self?.updateMenuBarPanelLevel()
         }
-        if let menuBarPanel { bannerYield.attach(to: menuBarPanel) }
-        notificationBannerYield = bannerYield
         // A system panel Barik opened reveals the menu bar, which Barik keeps
         // invisible meanwhile: the bar then stays where it is, above it.
         NotificationCenter.default.addObserver(
