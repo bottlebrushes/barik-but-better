@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; notification banners show over the bar, and pointing at one brings it above the bar so its close button works
+- Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; notification banners show over the bar, and pointing at one brings it above the bar so its close button works, all of it, from the moment the pointer reaches the banner
 - While the system menu bar is revealed (pointer at the top edge), the bar slides down just below it instead of being covered
 - App menus `visibility = "hover"` shows just the Apple logo (or the app's icon) until pointed at; with the logo, the menus fade in over the spaces, which fade out in place; the clock's `notification-center` click presses Globe-N (fn-N) by default, and `barik notification-center` does the same
 - Status items open in a compact tray under a « chevron, like macOS's hidden menu bar items; drag one up into the bar to keep it there, and down out of the bar (or onto the chevron) to put it back; macOS's Wi-Fi, battery, sound, Control Center, clock and Now Playing items are left out while a Barik widget in the bar shows them; popups (weather's too) use Liquid Glass on macOS 26 and later

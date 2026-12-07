@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// The notification banners on screen, in screen coordinates from the top
 /// left, so the bar can let them show over it and take the pointer.
@@ -79,65 +80,54 @@ final class NotificationBanners: ObservableObject {
 /// bar is hidden Barik's bar sits above it, so a banner's top edge, including
 /// the dismiss button that hangs past its corner, is under the bar: the bar
 /// would take the pointer, and the button would disappear. While the pointer
-/// is over a banner, `isYielding` turns on so the owner can drop the bar below
-/// it; it turns off once the pointer leaves or the banner goes.
-final class NotificationBannerYield: NSResponder {
+/// is on or next to a banner, `isYielding` turns on so the owner can drop the
+/// bar below it; it turns off once the pointer leaves or the banner goes.
+///
+/// The pointer is polled while a banner is up rather than watched from the
+/// bar: the bar leaves a hole where each banner is, so it doesn't see the
+/// pointer arrive on one, only once it reaches the button's part past the
+/// banner's edge, and the banner, losing the pointer to the bar there, hid
+/// the button.
+final class NotificationBannerYield {
     /// How far past a banner's edges the pointer still counts as on it: its
     /// dismiss button hangs past the top left corner.
     static let reach: CGFloat = 14
 
     private let onChange: () -> Void
-    private weak var panel: NSPanel?
-    private var trackingArea: NSTrackingArea?
-    private var releaseTimer: Timer?
     private let banners = NotificationBanners.shared
+    private var bannersChange: AnyCancellable?
+    private var poll: Timer?
 
     private(set) var isYielding = false
 
     /// `onChange` runs on the main thread whenever `isYielding` changes.
     init(onChange: @escaping () -> Void) {
         self.onChange = onChange
-        super.init()
         banners.start()
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    /// Watches the pointer over `panel`'s content view.
-    func attach(to panel: NSPanel) {
-        guard let view = panel.contentView else { return }
-        if let trackingArea { view.removeTrackingArea(trackingArea) }
-        self.panel = panel
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-            owner: self, userInfo: nil)
-        view.addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) { pointerMovedOverBar() }
-    override func mouseMoved(with event: NSEvent) { pointerMovedOverBar() }
-
-    private func pointerMovedOverBar() {
-        guard !isYielding, pointerIsOnBanner() else { return }
-        setYielding(true)
-        // The bar no longer sees the pointer once it is below the banner, so
-        // check for the end of the banner (or of the hover) on a timer.
-        releaseTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) {
-            [weak self] _ in
-            guard let self, !self.pointerIsOnBanner() else { return }
-            self.setYielding(false)
+        bannersChange = banners.$frames.sink { [weak self] frames in
+            self?.watchPointer(while: !frames.isEmpty)
         }
+    }
+
+    private func watchPointer(while bannersShown: Bool) {
+        guard bannersShown else {
+            poll?.invalidate()
+            poll = nil
+            setYielding(false)
+            return
+        }
+        guard poll == nil else { return }
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.setYielding(self.pointerIsOnBanner())
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        poll = timer
     }
 
     private func setYielding(_ yielding: Bool) {
         guard isYielding != yielding else { return }
         isYielding = yielding
-        if !yielding {
-            releaseTimer?.invalidate()
-            releaseTimer = nil
-        }
         onChange()
     }
 
