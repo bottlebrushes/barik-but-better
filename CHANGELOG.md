@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; notification banners show over the bar, and pointing at one brings it above the bar so its close button works, all of it, from the moment the pointer reaches the banner
 - While the system menu bar is revealed (pointer at the top edge), the bar slides down just below it instead of being covered
