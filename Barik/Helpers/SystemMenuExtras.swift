@@ -8,7 +8,7 @@ enum SystemMenuExtras {
     /// The end of a system menu bar item's identifier,
     /// `com.apple.menuextra.<name>`.
     enum Item: String {
-        case wifi, battery, sound, bluetooth, controlCenter = "controlcenter", focus = "focusmode"
+        case wifi, battery, sound, bluetooth, controlCenter = "controlcenter"
     }
 
     /// Presses the first of `items` that is in the system menu bar and moves
