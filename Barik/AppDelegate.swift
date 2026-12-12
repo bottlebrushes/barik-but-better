@@ -116,12 +116,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func screenParametersDidChange(_ notification: Notification) {
+        SystemMenuBarCloak.shared.reassert()
         setupPanels()
         updateMenuBarPanelLevel()
         updateMenuBarPanelPosition(animated: false)
     }
 
     @objc private func activeSpaceDidChange(_ notification: Notification) {
+        SystemMenuBarCloak.shared.reassert()
         updateFullScreen()
         updateMenuBarPanelLevel()
         updateMenuBarPanelPosition(animated: false)
