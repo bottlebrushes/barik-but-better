@@ -315,8 +315,7 @@ struct AppMenusWidget: View {
         AppMenuTitleView(
             id: id,
             isOpen: manager.openMenuID == id,
-            onFrameChange: { manager.titleFrames[id] = $0 },
-            onDisappear: { manager.titleFrames[id] = nil },
+            manager: manager,
             action: action ?? { open(id) },
             label: label())
     }
@@ -362,15 +361,22 @@ struct AppMenusWidget: View {
 }
 
 /// One title in the bar, lit under the pointer and while its menu is open.
+///
+/// Reports where it is drawn under its title's id. The view drawing the
+/// application's name stays the same view from one application to the next
+/// with only its id changing, so it moves its frame to the new id rather than
+/// leaving the old application's name behind: a stale frame there, over the
+/// titles after it, took the pointer from them and closed their menus as
+/// they opened.
 private struct AppMenuTitleView<Label: View>: View {
     let id: String
     let isOpen: Bool
-    let onFrameChange: (CGRect) -> Void
-    let onDisappear: () -> Void
+    let manager: AppMenusManager
     let action: () -> Void
     let label: Label
 
     @State private var isHovered = false
+    @State private var owner = UUID()
 
     var body: some View {
         label
@@ -386,13 +392,19 @@ private struct AppMenuTitleView<Label: View>: View {
             .background(
                 GeometryReader { geometry in
                     Color.clear
-                        .onAppear { onFrameChange(geometry.frame(in: .global)) }
+                        .onAppear {
+                            manager.setTitleFrame(geometry.frame(in: .global), for: id, owner: owner)
+                        }
                         .onChange(of: geometry.frame(in: .global)) { _, frame in
-                            onFrameChange(frame)
+                            manager.setTitleFrame(frame, for: id, owner: owner)
+                        }
+                        .onChange(of: id) { old, new in
+                            manager.removeTitleFrame(for: old, owner: owner)
+                            manager.setTitleFrame(geometry.frame(in: .global), for: new, owner: owner)
                         }
                 }
             )
-            .onDisappear(perform: onDisappear)
+            .onDisappear { manager.removeTitleFrame(for: id, owner: owner) }
             .onHover { isHovered = $0 }
             .onTapGesture(perform: action)
     }

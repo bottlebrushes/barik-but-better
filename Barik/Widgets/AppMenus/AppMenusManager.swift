@@ -27,7 +27,22 @@ final class AppMenusManager: ObservableObject {
     /// Where each title is drawn, in the bar's global SwiftUI coordinates.
     /// Used to place menus and to switch between them as the pointer moves
     /// along the bar while one is open.
-    var titleFrames: [String: CGRect] = [:]
+    private(set) var titleFrames: [String: CGRect] = [:]
+    /// The view that reported each title's frame. A view showing another
+    /// title, or a view going while a new one already shows its title, must
+    /// not remove a frame it no longer owns.
+    private var titleFrameOwners: [String: UUID] = [:]
+
+    func setTitleFrame(_ frame: CGRect, for id: String, owner: UUID) {
+        titleFrames[id] = frame
+        titleFrameOwners[id] = owner
+    }
+
+    func removeTitleFrame(for id: String, owner: UUID) {
+        guard titleFrameOwners[id] == owner else { return }
+        titleFrames[id] = nil
+        titleFrameOwners[id] = nil
+    }
 
     private(set) var pid: pid_t = 0
 
