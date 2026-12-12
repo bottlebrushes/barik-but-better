@@ -127,6 +127,11 @@ final class NetworkStatusViewModel: NSObject, ObservableObject,
                     } else {
                         self.wifiState = .disconnected
                     }
+                } else if let interface = CWWiFiClient.shared().interface() {
+                    // A Wi-Fi interface that is off, or on but not joined to a
+                    // network, has no address and isn't listed as available;
+                    // the widget stays and shows it as such.
+                    self.wifiState = interface.powerOn() ? .disconnected : .disabled
                 } else {
                     self.wifiState = .notSupported
                 }
@@ -168,6 +173,7 @@ final class NetworkStatusViewModel: NSObject, ObservableObject,
         do {
             try wifiClient?.startMonitoringEvent(with: .ssidDidChange)
             try wifiClient?.startMonitoringEvent(with: .linkDidChange)
+            try wifiClient?.startMonitoringEvent(with: .powerDidChange)
         } catch {
             print("Failed to start WiFi event monitoring: \(error)")
         }
@@ -188,6 +194,7 @@ final class NetworkStatusViewModel: NSObject, ObservableObject,
         do {
             try wifiClient?.stopMonitoringEvent(with: .ssidDidChange)
             try wifiClient?.stopMonitoringEvent(with: .linkDidChange)
+            try wifiClient?.stopMonitoringEvent(with: .powerDidChange)
         } catch {
             print("Failed to stop WiFi event monitoring: \(error)")
         }
@@ -266,6 +273,18 @@ final class NetworkStatusViewModel: NSObject, ObservableObject,
         DispatchQueue.main.async {
             self.updateWiFiInfo()
             self.checkWiFiPowerState()
+        }
+    }
+
+    /// Called when Wi-Fi is turned on or off. Turning it on without joining a
+    /// network changes no network path, so the off state is left here.
+    func powerStateDidChangeForWiFiInterface(withName interfaceName: String) {
+        DispatchQueue.main.async {
+            self.checkWiFiPowerState()
+            guard self.wifiState == .disabled || self.wifiState == .disconnected,
+                let interface = CWWiFiClient.shared().interface(withName: interfaceName)
+            else { return }
+            self.wifiState = interface.powerOn() ? .disconnected : .disabled
         }
     }
 
