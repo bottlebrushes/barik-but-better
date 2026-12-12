@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Now Playing cuts a long title (and artist) off with an ellipsis instead of growing until the widget no longer fits and moves into the `+N` pill
+- The Control Center widget's stand-in icon, shown until the system's icon is captured or without Screen Recording, is back to its full size
+- The system menu bar is hidden again after the displays change (Screen Mirroring starting) or the space changes, where the window server could show it over the bar
+
 ## 0.6.0
 
 - Clicks reach the bar on macOS 27 while the menu bar is auto-hidden; notification banners show over the bar, and pointing at one brings it above the bar so its close button works, all of it, from the moment the pointer reaches the banner

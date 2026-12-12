@@ -14,9 +14,6 @@ struct ControlCenterWidget: View {
     @ObservedObject private var images = StatusItemImages.shared
     @State private var rect: CGRect = .zero
 
-    /// The toggles glyph at the left of the icon, measured from the system's:
-    /// 13.5 pt square, vertically centered.
-    private static let togglesSize: CGFloat = 13.5
     private static let moonColor = Color(red: 114 / 255, green: 126 / 255, blue: 246 / 255)
     /// How far a badge's center sits in from the toggles' corner.
     private static let badgeInset: CGFloat = 1.5
@@ -24,23 +21,28 @@ struct ControlCenterWidget: View {
     /// The gap cut around a badge so it reads over the toggles.
     private static let badgeCutout: CGFloat = 10.5
 
-    private enum Corner { case topTrailing, bottomTrailing }
+    private enum Corner {
+        case topTrailing, bottomTrailing
+
+        var alignment: Alignment { self == .topTrailing ? .topTrailing : .bottomTrailing }
+    }
 
     var body: some View {
         let parts = images.icon(forSystemExtra: "controlcenter").map(ControlCenterIcon.parts)
         let showsMoon = focus.isActive
         let indicators = parts?.indicators
         toggles(parts)
-            .frame(width: Self.togglesSize, height: Self.togglesSize)
             .mask {
-                ZStack {
-                    Rectangle()
-                    if indicators != nil { cutout(at: .topTrailing) }
-                    if showsMoon { cutout(at: .bottomTrailing) }
-                }
-                .compositingGroup()
+                Rectangle()
+                    .overlay(alignment: Corner.topTrailing.alignment) {
+                        if indicators != nil { cutout(at: .topTrailing) }
+                    }
+                    .overlay(alignment: Corner.bottomTrailing.alignment) {
+                        if showsMoon { cutout(at: .bottomTrailing) }
+                    }
+                    .compositingGroup()
             }
-            .overlay {
+            .overlay(alignment: Corner.topTrailing.alignment) {
                 if let indicators {
                     badge(at: .topTrailing) {
                         Image(nsImage: indicators.image)
@@ -50,6 +52,8 @@ struct ControlCenterWidget: View {
                             .frame(height: Self.badgeSize)
                     }
                 }
+            }
+            .overlay(alignment: Corner.bottomTrailing.alignment) {
                 if showsMoon {
                     badge(at: .bottomTrailing) {
                         Image(systemName: "moon.fill")
@@ -64,6 +68,7 @@ struct ControlCenterWidget: View {
             .padding(.horizontal, 2)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
+            .font(.system(size: 15))
             .experimentalConfiguration(cornerRadius: 15)
             .background(.black.opacity(0.001))
             .onTapGesture {
@@ -81,7 +86,9 @@ struct ControlCenterWidget: View {
             Image(nsImage: parts.toggles.image)
                 .renderingMode(parts.toggles.isTemplate ? .template : .original)
         } else {
-            Image(systemName: "switch.2").font(.system(size: 12))
+            // Until the system's icon is captured, or without Screen
+            // Recording: the symbol at the size the widget always drew it.
+            Image(systemName: "switch.2")
         }
     }
 
@@ -90,15 +97,15 @@ struct ControlCenterWidget: View {
             .blendMode(.destinationOut)
     }
 
-    /// `content` centered just inside one of the toggles' right corners.
+    /// `content` centered just inside one of the toggles' right corners, in
+    /// an overlay aligned to that corner.
     private func badge<Content: View>(at corner: Corner, @ViewBuilder _ content: () -> Content)
         -> some View
     {
-        let x = Self.togglesSize - Self.badgeInset
-        let y = corner == .topTrailing ? Self.badgeInset : Self.togglesSize - Self.badgeInset
+        let outward = Self.badgeCutout / 2 - Self.badgeInset
         return content()
-            .position(x: x, y: y)
-            .frame(width: Self.togglesSize, height: Self.togglesSize)
+            .frame(width: Self.badgeCutout, height: Self.badgeCutout)
+            .offset(x: outward, y: corner == .topTrailing ? -outward : outward)
     }
 }
 

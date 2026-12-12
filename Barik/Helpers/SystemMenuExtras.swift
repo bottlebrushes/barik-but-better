@@ -429,6 +429,14 @@ final class SystemMenuBarCloak {
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
+    /// The window server drops the menu bar's alpha when displays are
+    /// reconfigured (e.g. Screen Mirroring starting), leaving the system menu
+    /// bar showing over Barik's while `isActive` still claims it is hidden.
+    func reassert() {
+        guard let setInsetAndAlpha, covers > 0 else { return }
+        _ = setInsetAndAlpha(connection, 0, 1, 0)
+    }
+
     func uncover() {
         guard let setInsetAndAlpha, covers > 0 else { return }
         covers -= 1
