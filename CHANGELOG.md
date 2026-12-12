@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The network widget stays in the bar while Wi-Fi is off or not joined to a network, showing the no Wi-Fi icon, instead of disappearing
+
 ## 0.6.2
 
 - App menus: after switching between applications, the first menus (the application's own, then File, Edit) could no longer be opened, or flashed open and closed at once, until Barik was restarted; they now open every time
