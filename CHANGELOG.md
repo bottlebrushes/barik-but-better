@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
 
 - Now Playing cuts a long title (and artist) off with an ellipsis instead of growing until the widget no longer fits and moves into the `+N` pill
 - The Control Center widget's stand-in icon, shown until the system's icon is captured or without Screen Recording, is back to its full size
