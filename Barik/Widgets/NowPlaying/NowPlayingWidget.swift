@@ -148,9 +148,11 @@ struct AlbumArtView: View {
 
 // MARK: - Song Text View
 
-/// A view that displays the song title and artist.
+/// A view that displays the song title and artist, cut off with an ellipsis
+/// past `maxWidth` so a long title doesn't push the widget out of the bar.
 struct SongTextView: View {
     let song: NowPlayingSong
+    static let maxWidth: CGFloat = 150
     @ObservedObject var configManager = ConfigManager.shared
     var foregroundHeight: CGFloat { configManager.config.experimental.foreground.resolveHeight() }
 
@@ -171,6 +173,9 @@ struct SongTextView: View {
                     .font(.system(size: 12))
             }
         }
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .frame(maxWidth: Self.maxWidth, alignment: .leading)
         // Disable animations for text changes.
         .transaction { transaction in
             transaction.animation = nil
