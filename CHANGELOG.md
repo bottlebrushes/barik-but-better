@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- App menus: after switching between applications, the first menus (the application's own, then File, Edit) could no longer be opened, or flashed open and closed at once, until Barik was restarted; they now open every time
+
 ## 0.6.1
 
 - Now Playing cuts a long title (and artist) off with an ellipsis instead of growing until the widget no longer fits and moves into the `+N` pill
