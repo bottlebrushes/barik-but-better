@@ -175,11 +175,47 @@ struct SongTextView: View {
         }
         .lineLimit(1)
         .truncationMode(.tail)
-        .frame(maxWidth: Self.maxWidth, alignment: .leading)
+        // Not `frame(maxWidth:)`: offered more room, that stretches a short
+        // title out to the full width, leaving the pill empty on the right.
+        .modifier(CappedWidth(maxWidth: Self.maxWidth))
         // Disable animations for text changes.
         .transaction { transaction in
             transaction.animation = nil
         }
+    }
+}
+
+/// Lays its content out at its natural width, but no wider than `maxWidth`,
+/// however much room it is offered.
+private struct CappedWidth: ViewModifier {
+    let maxWidth: CGFloat
+
+    func body(content: Content) -> some View {
+        CappedWidthLayout(maxWidth: maxWidth) { content }
+    }
+}
+
+private struct CappedWidthLayout: Layout {
+    let maxWidth: CGFloat
+
+    private func width(_ proposal: ProposedViewSize, _ subview: LayoutSubview) -> CGFloat {
+        min(subview.sizeThatFits(.unspecified).width, maxWidth, proposal.width ?? .infinity)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let width = width(proposal, subview)
+        let height = subview.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        guard let subview = subviews.first else { return }
+        subview.place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 

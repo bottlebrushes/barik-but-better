@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The network widget stays in the bar while Wi-Fi is off or not joined to a network, showing the no Wi-Fi icon, instead of disappearing
+- Now Playing's pill fits a short title again instead of stretching to the longest a title may be, empty on the right
 
 ## 0.6.2
 
