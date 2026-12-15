@@ -52,10 +52,9 @@ struct TimeWidget: View {
                 Text(formattedTime(pattern: format, from: currentTime))
                     .fontWeight(.semibold)
             }
+            .fixedSize()
             if !calendarEventsInline, let nextEvent {
-                Text(eventText(for: nextEvent))
-                    .opacity(0.8)
-                    .font(.subheadline)
+                eventLine(nextEvent)
             }
         }
         .font(.headline)
@@ -96,6 +95,21 @@ struct TimeWidget: View {
                 calendarManager: calendarManager,
                 configProvider: configProvider)
         }
+    }
+
+    /// The next event under the clock. When the bar is short of room the
+    /// title gives way with an ellipsis; the start time stays.
+    private func eventLine(_ event: EKEvent) -> some View {
+        HStack(spacing: 0) {
+            Text(event.title ?? "")
+                .lineLimit(1)
+            if !event.isAllDay {
+                Text(" (\(formattedTime(pattern: calendarFormat, from: event.startDate)))")
+                    .fixedSize()
+            }
+        }
+        .opacity(0.8)
+        .font(.subheadline)
     }
 
     /// Accent text in the 5 minutes before the event, an accent pill in the
@@ -151,7 +165,7 @@ struct TimeWidget: View {
     }
 
     // Create text for the calendar event.
-    private func eventText(for event: EKEvent, maxTitleLength: Int = .max) -> String {
+    private func eventText(for event: EKEvent, maxTitleLength: Int) -> String {
         let title = event.title ?? ""
         var text =
             title.count > maxTitleLength ? String(title.prefix(maxTitleLength)) + "…" : title
