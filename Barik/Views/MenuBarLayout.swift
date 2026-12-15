@@ -45,6 +45,9 @@ struct MenuBarItemRole {
     /// Draws itself narrower when proposed less than its ideal width; offered
     /// the room left once its side's unpinned widgets have overflowed.
     var compressible = false
+    /// Draws itself narrower when proposed less than its ideal width, and does
+    /// so before any widget of its side overflows (the clock's event line).
+    var truncatesFirst = false
     /// Reported (and listed in the pill's popup) when the item overflows.
     /// Items without one (dividers, drop targets) simply disappear.
     var overflowID: UUID?
@@ -69,7 +72,8 @@ extension View {
 ///   side's inner end inwards, skipping pinned widgets) and replaced by that
 ///   side's overflow pill; if the side is still too full, compressible widgets
 ///   are proposed the width that is left, so nothing runs under the notch or
-///   off-screen.
+///   off-screen. Widgets that truncate first give up width before anything
+///   overflows, and take back what the overflow frees.
 struct MenuBarLayout: Layout {
     /// x of the layout's leading edge in the bar window, whose origin is the
     /// left edge of the screen the bar is on.
@@ -173,23 +177,42 @@ struct MenuBarLayout: Layout {
                 roles[$0].kind == .widget && !roles[$0].pinned && widths[$0] > 0
             }
 
+            /// Proposes `index` a new width; returns how much narrower it got.
+            func resize(_ index: Int, to proposed: CGFloat) -> CGFloat {
+                let fitted = subviews[index].sizeThatFits(
+                    ProposedViewSize(width: max(0, proposed), height: height)
+                ).width
+                defer { widths[index] = fitted }
+                return widths[index] - fitted
+            }
+
             let available = upperX - lowerX
+            let idealWidths = widths
             var hidden = Set<Int>()
             var visible = row(hiding: hidden)
+
+            var excess = width(of: visible) - available
+            for index in visible where excess > 0 && roles[index].truncatesFirst {
+                excess -= resize(index, to: widths[index] - excess)
+            }
+
             for candidate in candidates {
                 if width(of: visible) <= available { break }
                 hidden.insert(candidate)
                 visible = row(hiding: hidden)
             }
 
+            if !hidden.isEmpty {
+                var spare = available - width(of: visible)
+                for index in visible where spare > 0 && roles[index].truncatesFirst {
+                    spare += resize(index, to: min(idealWidths[index], widths[index] + spare))
+                }
+            }
+
             // Widgets that can draw narrower (the spaces) take what is left.
-            var excess = width(of: visible) - available
+            excess = width(of: visible) - available
             for index in visible where excess > 0 && roles[index].compressible {
-                let fitted = subviews[index].sizeThatFits(
-                    ProposedViewSize(width: max(0, widths[index] - excess), height: height)
-                ).width
-                excess -= widths[index] - fitted
-                widths[index] = fitted
+                excess -= resize(index, to: widths[index] - excess)
             }
 
             let used = width(of: visible)

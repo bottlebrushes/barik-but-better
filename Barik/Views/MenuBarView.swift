@@ -162,6 +162,9 @@ struct MenuBarView: View {
         // titles only show while the spaces step aside.
         case "system-banner", "default.appmenus":
             MenuBarItemRole(kind: .widget, pinned: true)
+        // The next event's title shortens before other widgets overflow.
+        case "default.time":
+            MenuBarItemRole(kind: .widget, truncatesFirst: true, overflowID: item.instanceID)
         default:
             MenuBarItemRole(kind: .widget, overflowID: item.instanceID)
         }

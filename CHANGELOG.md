@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The network widget stays in the bar while Wi-Fi is off or not joined to a network, showing the no Wi-Fi icon, instead of disappearing
+- A long next-event title under the clock is cut off with an ellipsis (keeping its start time) instead of pushing other widgets into the `+N` overflow
 - Now Playing's pill fits a short title again instead of stretching to the longest a title may be, empty on the right
 
 ## 0.6.2
