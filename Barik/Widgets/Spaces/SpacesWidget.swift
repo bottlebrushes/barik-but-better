@@ -108,8 +108,17 @@ struct SpacesWidget: View {
     }
 
     private var leadingAdjustment: CGFloat {
-        guard appMenus.isAppleLogoShown, placedMinX > 0 else { return 0 }
+        guard appMenus.isAppleLogoShown, followsAppMenus, placedMinX > 0 else { return 0 }
         return min(0, AppMenusWidget.appleLogoGlyphMaxX + AppMenusWidget.appleLogoGap - placedMinX)
+    }
+
+    /// Anywhere else in the bar the spaces stay where the layout puts them:
+    /// pulled to the logo from there, they would be fitted to the wrong room
+    /// and run under the notch.
+    private var followsAppMenus: Bool {
+        let ids = configManager.config.rootToml.widgets.displayed.map(\.id)
+        guard let index = ids.firstIndex(of: "default.spaces"), index > 0 else { return false }
+        return ids[index - 1] == "default.appmenus"
     }
 
     private func spacesRow(_ density: SpacesDensity) -> some View {
