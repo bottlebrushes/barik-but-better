@@ -6,6 +6,8 @@
 - A long next-event title under the clock is cut off with an ellipsis (keeping its start time) instead of pushing other widgets into the `+N` overflow
 - Now Playing's pill fits a short title again instead of stretching to the longest a title may be, empty on the right
 - Spaces dragged elsewhere in the bar show there instead of staying drawn beside the Apple logo, where they no longer shrank to fit and ran under the notch
+- The battery widget shows the charger being plugged in or out, and every change of the charge, within a second or two; the system's icon was only captured again when some other menu bar item changed
+- The menu bar's icons are no longer captured every 15 seconds or so with nothing changed, which kept macOS's screen recording indicator lit
 
 ## 0.6.2
 

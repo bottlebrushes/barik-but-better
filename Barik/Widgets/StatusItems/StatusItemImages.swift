@@ -9,9 +9,9 @@ import SwiftUI
 /// stand-ins.
 ///
 /// Every capture shows macOS's screen recording indicator for a few seconds,
-/// so this captures only when an item appears, moves or changes its
+/// so this captures only when an item appears, resizes or changes its
 /// description (the battery's level, the Wi-Fi's state), at most every
-/// `minimumInterval`. Main thread only.
+/// `minimumInterval` unless asked to be prompt. Main thread only.
 final class StatusItemImages: ObservableObject {
     static let shared = StatusItemImages()
 
@@ -26,12 +26,14 @@ final class StatusItemImages: ObservableObject {
     @Published private(set) var icons: [String: Icon] = [:]
 
     private static let minimumInterval: TimeInterval = 15
+    /// Lets the menu bar finish drawing a change before a prompt capture.
+    private static let settleTime: TimeInterval = 0.4
     /// Status item icons are drawn in the middle 22 pt of the menu bar.
     private static let iconHeight: CGFloat = 22
 
     private var signature: [String] = []
     private var lastCapture = Date.distantPast
-    private var scheduled: DispatchWorkItem?
+    private var scheduled: (work: DispatchWorkItem, date: Date)?
     private var isCapturing = false
     private var requestedAccess = false
 
@@ -39,8 +41,9 @@ final class StatusItemImages: ObservableObject {
         icons["com.apple.menuextra.\(name)"]
     }
 
-    /// Captures again if `items` changed since the last capture.
-    func update(_ items: [StatusItem]) {
+    /// Captures again if `items` changed since the last capture; `promptly`
+    /// without waiting out `minimumInterval`.
+    func update(_ items: [StatusItem], promptly: Bool = false) {
         guard let windowID = items.lazy.compactMap(\.windowID).first else { return }
         guard CGPreflightScreenCaptureAccess() else {
             if !requestedAccess {
@@ -49,15 +52,31 @@ final class StatusItemImages: ObservableObject {
             }
             return
         }
-        let signature = items.map { "\($0.id)|\($0.detail)|\($0.frame)" }
-        guard signature != self.signature else { return }
+        // Not where the items are: the recording indicator each capture shows
+        // moves the clock, which would set off the next capture, forever.
+        let signature = items.map {
+            "\($0.id)|\($0.detail)|\($0.frame.width)|\(Self.isDrawn($0, among: items))"
+        }
+        // A prompt update also hurries along a capture already waiting.
+        guard signature != self.signature || (promptly && scheduled != nil) else { return }
         self.signature = signature
 
-        scheduled?.cancel()
-        let wait = max(0, Self.minimumInterval - Date().timeIntervalSince(lastCapture))
-        let work = DispatchWorkItem { [weak self] in self?.capture(items, windowID: windowID) }
-        scheduled = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+        let now = Date()
+        var date =
+            promptly
+            ? now.addingTimeInterval(Self.settleTime)
+            : max(now, lastCapture.addingTimeInterval(Self.minimumInterval))
+        if let scheduled {
+            scheduled.work.cancel()
+            date = min(date, scheduled.date)
+        }
+        let work = DispatchWorkItem { [weak self] in
+            self?.scheduled = nil
+            self?.capture(items, windowID: windowID)
+        }
+        scheduled = (work, date)
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + max(0, date.timeIntervalSince(now)), execute: work)
     }
 
     private func capture(_ items: [StatusItem], windowID: CGWindowID) {
