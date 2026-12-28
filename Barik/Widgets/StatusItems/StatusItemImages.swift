@@ -52,11 +52,12 @@ final class StatusItemImages: ObservableObject {
             }
             return
         }
-        // Not where the items are: the recording indicator each capture shows
-        // moves the clock, which would set off the next capture, forever.
+        // Not where the items are, nor their order: the recording indicator
+        // each capture shows moves the clock and reshuffles the items stacked
+        // behind the chevron, which would set off the next capture, forever.
         let signature = items.map {
             "\($0.id)|\($0.detail)|\($0.frame.width)|\(Self.isDrawn($0, among: items))"
-        }
+        }.sorted()
         // A prompt update also hurries along a capture already waiting.
         guard signature != self.signature || (promptly && scheduled != nil) else { return }
         self.signature = signature
