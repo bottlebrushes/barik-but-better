@@ -22,6 +22,7 @@ final class StatusItemsManager: NSObject, ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var trustCancellable: AnyCancellable?
     private var refreshTimer: Timer?
+    private var promptRefreshes: [DispatchWorkItem] = []
     private let readQueue = DispatchQueue(label: "Barik.StatusItems.read", qos: .userInitiated)
 
     private override init() {
@@ -74,7 +75,20 @@ final class StatusItemsManager: NSObject, ObservableObject {
         }
     }
 
-    func refresh(then completion: (() -> Void)? = nil) {
+    /// Refreshes the icons right away, for a change macOS announced itself
+    /// (power connected). The menu bar shows the change a moment after the
+    /// announcement, so this reads a few times; reads that find nothing new
+    /// capture nothing.
+    func refreshPromptly() {
+        promptRefreshes.forEach { $0.cancel() }
+        promptRefreshes = [0.1, 1, 3].map { delay in
+            let work = DispatchWorkItem { [weak self] in self?.refresh(promptly: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            return work
+        }
+    }
+
+    func refresh(promptly: Bool = false, then completion: (() -> Void)? = nil) {
         guard AccessibilityPermission.shared.isTrusted else {
             items = []
             completion?()
@@ -85,7 +99,7 @@ final class StatusItemsManager: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if self.items != items { self.items = items }
-                StatusItemImages.shared.update(items)
+                StatusItemImages.shared.update(items, promptly: promptly)
                 completion?()
             }
         }

@@ -46,6 +46,7 @@ struct StatusItem: Identifiable, Equatable {
 enum StatusItemsReader {
     private static let menuBarAgent = "com.apple.MenuBarAgent"
     private static let overflowIndicator = "menu-bar-overflow-indicator"
+    private static let batteryExtra = "com.apple.menuextra.battery"
 
     static func read() -> [StatusItem] {
         let items = readMenuBarAgent() ?? readApplications()
@@ -154,7 +155,13 @@ enum StatusItemsReader {
     ) -> StatusItem? {
         guard let identifier = extra.string(kAXIdentifierAttribute), !identifier.isEmpty
         else { return nil }
-        let detail = extra.string(kAXDescriptionAttribute) ?? ""
+        var detail = extra.string(kAXDescriptionAttribute) ?? ""
+        // The battery's description is only "Battery"; its state is its value,
+        // "14%, charging". Not read for the clock, whose value changes every
+        // minute.
+        if identifier == batteryExtra, let state = extra.string(kAXValueAttribute) {
+            detail += ", \(state)"
+        }
         // "Wi-Fi, connected, 3 bars" names the item "Wi-Fi".
         let name =
             detail.split(separator: ",").first.map(String.init)

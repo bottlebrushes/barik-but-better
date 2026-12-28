@@ -33,6 +33,9 @@ struct BatteryWidget: View {
                 }
             )
         }
+        .onChange(of: [level, isCharging ? 1 : 0, isPluggedIn ? 1 : 0]) {
+            StatusItemsManager.shared.refreshPromptly()
+        }
         .experimentalConfiguration(cornerRadius: 15)
         .frame(maxHeight: .infinity)
         .background(.black.opacity(0.001))
